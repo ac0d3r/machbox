@@ -186,6 +186,17 @@ func TestRequires(t *testing.T) {
 	if err := tools.Check("15.0", []string{"rosetta"}); err == nil || !strings.Contains(err.Error(), "lacks clt") {
 		t.Errorf("missing clt: err = %v", err)
 	}
+	// ssh is deprecated: still accepted, and met by any guest.
+	old := Requires{Features: []string{"ssh"}}
+	if err := old.validate(); err != nil {
+		t.Errorf("features [ssh]: %v", err)
+	}
+	if err := old.Check("15.0", []string{"agent"}); err != nil {
+		t.Errorf("features [ssh] on a guest without it: %v", err)
+	}
+	if (Requires{Features: []string{"sshd"}}).validate() == nil {
+		t.Error("unknown feature accepted")
+	}
 }
 
 func TestWorkflowRequires(t *testing.T) {

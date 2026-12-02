@@ -17,7 +17,6 @@ const (
 	FeatureAutologin = "autologin"
 	FeatureRosetta   = "rosetta"
 	FeatureCLT       = "clt"
-	FeatureSSH       = "ssh"
 	// FeatureFullDiskAccess: the agent may read anything TCC guards, the
 	// share included. Implied with SIP off.
 	FeatureFullDiskAccess = "full-disk-access"
@@ -26,7 +25,7 @@ const (
 
 // Features is every known feature, in display order.
 var Features = []string{
-	FeatureAgent, FeatureAutologin, FeatureRosetta, FeatureCLT, FeatureSSH, FeatureFullDiskAccess, FeatureSIPDisabled,
+	FeatureAgent, FeatureAutologin, FeatureRosetta, FeatureCLT, FeatureFullDiskAccess, FeatureSIPDisabled,
 }
 
 // KnownFeature reports whether name is in Features.

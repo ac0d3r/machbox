@@ -1,0 +1,14 @@
+#!/bin/sh
+# Usage: add-groups <count>
+# Puts the console user in <count> new groups (e2e1, e2e2...), to exceed the
+# 16 groups setgroups(2) takes. Runs as root, in the run's snapshot only.
+set -eu
+[ $# -eq 1 ] || { echo "usage: add-groups <count>" >&2; exit 2; }
+count=$1
+
+user=$(stat -f %Su /dev/console)
+for i in $(seq 1 "$count"); do
+	dseditgroup -o create -i $((3000 + i)) "e2e$i"
+	dseditgroup -o edit -a "$user" -t user "e2e$i"
+done
+echo "add-groups: $user is in $(id -G "$user" | wc -w | tr -d ' ') groups"

@@ -63,15 +63,6 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 	if err := checkShareAccess(baseline); err != nil {
 		return nil, err
 	}
-	if opts.Attach.Enabled {
-		if !slices.Contains(baseline.Features, agent.FeatureSSH) {
-			return nil, fmt.Errorf("attach needs Remote Login (ssh) on baseline %s; turn it on in Machbox Setup (machbox vm setup %s)",
-				baseline.Name, baseline.Name)
-		}
-		if err := CheckAttach(); err != nil {
-			return nil, err
-		}
-	}
 	j, err := New(p, wf, inputs, baseline)
 	if err != nil {
 		return nil, err
@@ -129,7 +120,6 @@ func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
 		logrus.Infof("job %s %s: %s", j.ID, j.Status, j.Dir)
 		if serr := j.attach(ctx, &session{
 			guest:    c,
-			runDir:   r.Dir(),
 			user:     user,
 			workDir:  wd.WorkPath,
 			command:  opts.Attach.Command,

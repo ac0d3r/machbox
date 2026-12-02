@@ -79,10 +79,6 @@ func renamed() -> Bool {
 }
 
 let extras = [
-    Extra(id: "ssh", title: "Remote Login (SSH)",
-          detail: "Reachable only when the VM has a network.",
-          actionTitle: "Open in System Settings…",
-          action: .settings("x-apple.systempreferences:com.apple.preferences.sharing?Services_RemoteLogin")),
     Extra(id: "clt", title: "Xcode Command Line Tools",
           detail: "Developer tools (otool, nm, clang…).",
           actionTitle: "Install…",

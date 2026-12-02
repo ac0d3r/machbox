@@ -7,12 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
 
@@ -39,7 +37,6 @@ func check() (agent.CheckReport, error) {
 		{agent.FeatureAutologin, r.AutoLoginUser != ""},
 		{agent.FeatureRosetta, succeeds("/usr/sbin/pkgutil", "--pkg-info", "com.apple.pkg.RosettaUpdateAuto")},
 		{agent.FeatureCLT, succeeds("/usr/bin/xcode-select", "-p")},
-		{agent.FeatureSSH, sshListening()},
 		{agent.FeatureFullDiskAccess, fullDiskAccess()},
 	} {
 		if c.ok {
@@ -178,15 +175,6 @@ func fileVaultOn() bool {
 	// fdesetup exits non-zero when FileVault is off; stdout still answers.
 	out, _ := exec.Command("/usr/bin/fdesetup", "isactive").Output()
 	return strings.TrimSpace(string(out)) == "true"
-}
-
-func sshListening() bool {
-	c, err := net.DialTimeout("tcp", "127.0.0.1:22", 500*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	_ = c.Close()
-	return true
 }
 
 func succeeds(name string, args ...string) bool {

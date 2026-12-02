@@ -34,10 +34,10 @@
         },
         "sip": { "enum": ["disabled", "enabled"] },
         "features": {
-          "description": "Features the baseline must have, recorded by Machbox Setup.",
+          "description": "Features the baseline must have, recorded by Machbox Setup. `ssh` is deprecated: attach no longer needs Remote Login, so any baseline meets it.",
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["agent", "autologin", "rosetta", "clt", "ssh", "full-disk-access", "sip-disabled"] }
+          "items": { "enum": ["agent", "autologin", "rosetta", "clt", "full-disk-access", "sip-disabled", "ssh"] }
         }
       }
     },
