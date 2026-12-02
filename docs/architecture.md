@@ -57,7 +57,7 @@ Booting never reads VirtualBuddy metadata again. Baselines imported by old versi
 
 Import and `vm setup` boot the baseline with a GUI and `guest.dmg` attached. The user runs Machbox Setup from it. Until the window closes, the host has the agent check the guest every few seconds (`GET /v1/check`); the baseline is ready once a compatible `AgentVersion` answers with automatic login on. The DMG is embedded in the binary and extracted to `data/guest-<sha256[:12]>.dmg` only when needed, atomically and read-only.
 
-When the window closes, the host records the guest's OS version and the baseline's **features** from the last ready check: `agent`, `autologin`, and whichever of `rosetta`, `clt`, `ssh`, `full-disk-access` are in place, plus `sip-disabled` when SIP is off (`agent.Features`). Only import and setup change a baseline, so the record stays accurate. Plugins that need SIP off require `sip: disabled`, plugins that need tools require `features`, and baselines are chosen by those records before boot; after boot, SIP is confirmed against the live guest.
+When the window closes, the host records the guest's OS version and the baseline's **features** from the last ready check: `agent`, `autologin`, and whichever of `rosetta`, `clt`, `full-disk-access` are in place, plus `sip-disabled` when SIP is off (`agent.Features`). Only import and setup change a baseline, so the record stays accurate. Plugins that need SIP off require `sip: disabled`, plugins that need tools require `features`, and baselines are chosen by those records before boot; after boot, SIP is confirmed against the live guest.
 
 ## Runs
 
@@ -83,7 +83,7 @@ A run (`internal/vm.Run`) owns one directory, `~/.machbox/runs/run-*/`:
 | `POST /v1/exec` | run a task to completion; JSON result |
 | `POST /v1/exec/stream` | stream stdout as a chunked body; exit status in `X-Task-Error` / `X-Task-Timed-Out` trailers |
 | `GET /v1/files?root=&path=` | read a regular file at `path` inside `root`, opened through `os.Root` (no `..` or symlink escape) |
-| `POST /v1/ssh` | with `Upgrade: machbox-ssh`: after the `101`, the connection carries a TCP stream to the guest's sshd (`127.0.0.1:22`), for `machbox run --attach` without a guest network |
+| `POST /v1/tty` | with `Upgrade: machbox-tty`: run a command as a user on a new pseudo-terminal; after the `101`, the connection carries [frames](#plugins-and-jobs) both ways (`agent.WriteFrame`) |
 
 Cancelling a request kills the task in the guest. A stream that hits its timeout ends normally with the output collected so far. Host and guest share `AgentVersion`; a mismatch requires `machbox vm setup`.
 
@@ -101,8 +101,8 @@ name: demo
 version: 0.1.0
 requires:                   # checked against the baseline record before boot, and the live guest after
   macos: ">=13.0"           # comma-separated constraints: >= <= == > <
-  sip: disabled             # disabled | enabled | omitted (any)
-  # features: [rosetta, clt] # baseline features, see below; omitted (any)
+  # sip: disabled           # disabled | enabled | omitted (any)
+  # features: [rosetta, clt] # baseline features, see below; omitted (any). ssh is deprecated: met by any baseline
 workflows:
   analyze:
     inputs:                 # declaration order = positional argument order (booleans excluded)
@@ -110,7 +110,7 @@ workflows:
       duration: { default: "10" }                # string (default type)
       mode:     { values: [fast, slow], default: fast }  # values: the only ones accepted
       verbose:  { type: boolean }                # "true" or "false" (default); a bare --verbose sets it
-    requires: { features: [clt] }                # adds to the plugin's; sip here wins
+    requires: { sip: disabled, features: [clt] } # adds to the plugin's; sip here wins
     env:                    # every step; a step's env overrides it; values are templates
       DEMO_DATA: "${{ plugin_dir }}/data"
     steps:
@@ -146,7 +146,9 @@ In the guest, the plugin directory and file inputs are on the read-only share (`
 
 A job's VM stops once its steps are done, also with `--gui`, unless the run attaches a session (`--attach` or the workflow's `attach`). Then `job.json` gets the workflow's result and the job directory is logged, and the terminal is logged in to the guest: the console user, in the workdir (given to them first), running the workflow's command in a login shell, or the login shell itself. The VM is discarded when the session ends: the command exits, `~.` disconnects, the window is closed, the guest shuts down, or machbox gets SIGHUP or SIGTERM. A failed job still gets its session; the exit status is the job's. A workflow with `attach` may have no steps: the session is then the workflow (file inputs stay on the share), and `--attach=false` cannot run it. `caffeinate` keeps the host awake while a run's VM is up.
 
-The session is the host's `/usr/bin/ssh`, so OpenSSH handles the terminal (raw mode, resizing, Ctrl-C to the guest). Its `ProxyCommand` (`nc -U`) reaches a unix socket in the run directory that machbox connects to the agent's `POST /v1/ssh`, which carries the stream to the guest's sshd over vsock: the guest needs no network, but the baseline needs Remote Login (`ssh`). Each run makes an ed25519 key, appended to the console user's `authorized_keys` in the snapshot only, and pins the host key it reads from the guest. ssh runs with `-F /dev/null`, sends only the locale (`LANG`, `LC_*`) and forwards nothing (no agent, X11 or ports) into a guest a sample may control; the console user name the guest reports is checked before it becomes an ssh argument. machbox refuses to attach before boot without a terminal on stdin and stdout, and logs to the job's `machbox.log` while ssh owns the terminal.
+The guest agent opens the session's terminal (`POST /v1/tty`): a pseudo-terminal that belongs to the console user (group `tty`, mode 0620, as login leaves it), whose command runs as that user, with their groups and a login's environment (`HOME`, `USER`, `SHELL`, `PATH`, and their own `TMPDIR`) plus the host terminal's `TERM`, `COLORTERM`, `LANG` and `LC_*`, in a new session with the terminal as its controlling one. The guest needs no network. The console user name the guest reports is checked on both sides.
+
+The connection carries frames, a type byte and a big-endian length before each payload, capped at 64 KiB both ways: keyboard input and window sizes go to the guest, terminal output and finally the exit status (128+n for a signal) come back. machbox puts the host terminal in raw mode for the session, follows its size on `SIGWINCH`, reads `~.` at the start of a line as disconnect (`~~` sends a `~`), and stops reading the keyboard before it gives the terminal back. Neither side waits on the other to read input, so a stuck guest cannot block `~.`, and a program that reads no input cannot keep the agent from seeing the host go; a full queue drops input. When the host goes away, the agent closes the terminal and hangs up the session's processes, then kills them 3 s later if its leader is still there. machbox refuses to attach before boot without a terminal on stdin and stdout, and logs to the job's `machbox.log` while the session owns the terminal. `testdata/plugins/demo`'s `attach-check` workflow checks a session in a real guest; `explore` is a login shell to try `~.` and resizing in.
 
 On the host, a job keeps only `~/.machbox/jobs/<id>/`:
 

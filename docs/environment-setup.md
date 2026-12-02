@@ -89,7 +89,6 @@ Machbox checks these and never installs them; each has a button to start on it:
 
 | Item | Feature | How |
 |------|---------|-----|
-| Remote Login (SSH) | `ssh` | System Settings → General → Sharing → Remote Login |
 | Xcode Command Line Tools | `clt` | Apple's installer (`xcode-select --install`) |
 | Rosetta 2 | `rosetta` | `softwareupdate --install-rosetta`, which asks for your password |
 | Computer name | — | `scutil --set` renames the computer, which asks for your password |
@@ -99,11 +98,6 @@ and records what was in place when the window closed.
 
 Computer name renames "<user>'s Virtual Machine" to "<user>'s MacBook Pro" (the Mac
 with the guest's chip). It is only the name: the guest's tools still report a VM.
-
-`machbox run --attach` needs Remote Login: the session is ssh to the guest's
-sshd through the guest agent, so it works without a guest network. Reaching
-it otherwise needs one, which only setup always has: runs have none unless
-`--network` or the workflow provides it.
 
 ### AI Agents
 

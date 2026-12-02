@@ -36,7 +36,7 @@ Flags go before the plugin:
 | `--egress <policy>` | with `--network gateway`, what the guest reaches: `none`, `public` or `all` ([network](./architecture.md#network)); default: the workflow's `egress` unless `--network` is given, else `none` |
 | `--pcap` | with `--network gateway`: save guest traffic to `network.pcap` in the job directory |
 | `--gui` | show the VM window |
-| `--attach` | after the steps, log this terminal in to the guest (needs Remote Login on the baseline); the VM is discarded when the session ends. Default: the workflow's `attach` |
+| `--attach` | after the steps, log this terminal in to the guest; the VM is discarded when the session ends. Default: the workflow's `attach` |
 | `--show-output` | also print step output |
 
 An installed plugin is a plain directory: edit its `plugin.yml` (`~/.machbox/plugins/<owner>/<repo>/`) to change, say, a workflow's `network`. `plugin update` replaces the edits.

@@ -36,7 +36,7 @@ func newRunCommand() *cobra.Command {
 			"Without <workflow>, lists the plugin's workflows; with --help after it, its inputs.\n\n" +
 			"Step logs, outputs and job.json are kept in ~/.machbox/jobs/<id>/, printed when the job ends.\n\n" +
 			"With --attach (or the workflow's attach), this terminal is then logged in to the guest as its " +
-			"console user, in the workdir, over ssh through the guest agent (no guest network needed); " +
+			"console user, in the workdir, on a terminal the guest agent opens (no guest network needed); " +
 			"the VM is discarded when the session ends.",
 		Example: "  machbox run --vm sonoma example analyze ./sample.zip\n" +
 			"  machbox run --gui --attach testdata/plugins/demo info ./sample\n" +

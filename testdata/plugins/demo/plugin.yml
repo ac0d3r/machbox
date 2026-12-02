@@ -6,16 +6,18 @@
 #   machbox run --gui testdata/plugins/demo explore ./sample
 #   machbox run --egress none testdata/plugins/demo network
 #   ANTHROPIC_API_KEY=sk-ant-... machbox run testdata/plugins/demo ai
+#   machbox run testdata/plugins/demo attach-check
 manifest_version: 1
 name: demo
 version: 0.1.0
 requires:
   macos: ">=13.0"
-  sip: disabled
 
 workflows:
   # Describe the sample, run it for a while, then combine both results.
+  # Analysis wants SIP off; the other workflows run in any baseline.
   analyze:
+    requires: { sip: disabled }
     inputs:
       sample:   { type: file, required: true, description: file to analyze }
       duration: { default: "10", description: seconds to let the sample run }
@@ -98,3 +100,15 @@ workflows:
       upstream: https://api.anthropic.com
       key_env: ANTHROPIC_API_KEY
     attach: [claude]
+
+  # Checks a terminal session in a real guest, with no typing: the step,
+  # as root in the run's snapshot, puts the console user in 20 more groups,
+  # past the 16 setgroups(2) takes; the session's command then shows the
+  # user's groups and that they own the terminal (user:tty crw--w----), and
+  # exits 3: machbox logs "session ended (exit 3)".
+  attach-check:
+    attach: [/bin/sh, -c, 'echo "groups: $(id -G | wc -w)"; t=$(tty); stat -f "terminal: %Su:%Sg %Sp" "$t"; echo "terminal: writable by name" > "$t"; exit 3']
+    steps:
+      - id: groups
+        run: [tools/add-groups, "20"]
+        timeout: 2m

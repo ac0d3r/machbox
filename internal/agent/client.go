@@ -21,7 +21,7 @@ import (
 // same constant without a circular dependency. Bump when the API changes
 // incompatibly; unchanged values do not require `machbox vm setup` or
 // re-importing the baseline.
-const AgentVersion = "9"
+const AgentVersion = "10"
 
 // baseURL is the authority used for requests; the transport ignores it and
 // always dials the guest over vsock.
