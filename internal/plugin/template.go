@@ -27,10 +27,14 @@ type Vars struct {
 	PluginDir string
 }
 
-// Args expands the step's run templates.
+// Args expands the templates of the step's run, or of its attach command.
 func (st *Step) Args(v Vars) ([]string, error) {
-	args := make([]string, len(st.Run))
-	for i, arg := range st.Run {
+	argv := st.Run
+	if st.Attach.Enabled {
+		argv = st.Attach.Command
+	}
+	args := make([]string, len(argv))
+	for i, arg := range argv {
 		s, err := expand(arg, func(ref string) (string, error) { return v.resolve(st, ref) })
 		if err != nil {
 			return nil, err

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,33 +24,39 @@ const (
 	prepareTimeout = 2 * time.Minute
 )
 
-// session is what attach needs to know about the job.
-type session struct {
-	guest    ttyGuest
-	user     string // the guest's console user
-	workDir  string
-	command  []string // empty: the login shell
-	baseline string
-	gui      bool
-}
+// The terminal a session runs on; tests change them.
+var (
+	sessionIn            = os.Stdin
+	sessionOut io.Writer = os.Stdout
+)
 
-// attach runs the terminal session of machbox run --attach on a terminal
-// the guest agent opens, as the console user in the workdir. It returns
-// when the session ends or ctx is cancelled (the VM stopped).
-func (j *Job) attach(ctx context.Context, s *session) error {
-	if !agent.ValidUserName(s.user) { // from the guest, which a sample may control
-		return fmt.Errorf("guest console user %q is not a valid user name", s.user)
+// attach runs an attach step: args (empty: the login shell) in a login
+// shell on a terminal the guest agent opens, as the console user in the
+// workdir, with env. It returns when the session ends, with an error only
+// if it could not open or broke; the command's exit status is the person's,
+// and the run ending (ctx) ends the session, which is no failure either.
+func (j *Job) attach(ctx context.Context, g Guest, wd agent.WorkDir, args, env []string) error {
+	tg, ok := g.(ttyGuest)
+	if !ok {
+		return errors.New("this guest cannot open a terminal")
 	}
-	if err := giveWorkDir(ctx, s.guest, s.user, s.workDir); err != nil {
+	var user string
+	if j.Guest != nil {
+		user = j.Guest.ConsoleUser
+	}
+	if !agent.ValidUserName(user) { // from the guest, which a sample may control
+		return fmt.Errorf("guest console user %q is not a valid user name", user)
+	}
+	if err := giveWorkDir(ctx, tg, user, wd.WorkPath); err != nil {
 		return err
 	}
-	j.banner(os.Stderr, s)
+	j.banner(os.Stderr, user, wd.WorkPath, args)
 	restore, err := logTo(filepath.Join(j.Dir, sessionLog))
 	if err != nil {
 		return err
 	}
-	argv := []string{"/bin/sh", "-c", sessionCommand(s.command)}
-	code, err := runTTY(ctx, s.guest, os.Stdin, os.Stdout, s.user, s.workDir, argv, nil)
+	argv := []string{"/bin/sh", "-c", sessionCommand(args)}
+	code, err := runTTY(ctx, tg, sessionIn, sessionOut, user, wd.WorkPath, argv, env)
 	restore()
 	switch {
 	case errors.Is(err, errDisconnected):
@@ -102,24 +109,26 @@ func shellQuote(s string) string {
 }
 
 // banner tells the user the terminal now belongs to the guest.
-func (j *Job) banner(w io.Writer, s *session) {
-	parts := []string{s.baseline, s.user, s.workDir}
-	if len(s.command) > 0 {
-		parts = append(parts, s.command[0])
+func (j *Job) banner(w io.Writer, user, workDir string, command []string) {
+	parts := []string{j.Baseline.Name, user, workDir}
+	if len(command) > 0 {
+		parts = append(parts, command[0])
 	}
-	if j.Status == StatusFailed {
-		parts = append(parts, "job failed")
+	if slices.ContainsFunc(j.Steps, func(r *StepRecord) bool {
+		return r.Status == StatusFailed || r.Status == StatusTimedOut
+	}) {
+		parts = append(parts, "a step failed")
 	}
 	end := "exit"
-	if len(s.command) > 0 {
-		end = "quit " + filepath.Base(s.command[0])
+	if len(command) > 0 {
+		end = "quit " + filepath.Base(command[0])
 	}
-	if s.gui {
-		end += " or close the VM window"
+	if j.gui {
+		end += " (closing the VM window ends the run)"
 	}
 	title := "── " + strings.Join(parts, " · ") + " "
 	rule := strings.Repeat("─", 72)
-	fmt.Fprintf(w, "\n%s%s\n   %s: end the session and discard the VM · ~.: disconnect\n   machbox log: %s\n%s\n",
+	fmt.Fprintf(w, "\n%s%s\n   %s: end the session · ~.: disconnect\n   machbox log: %s\n%s\n",
 		title, strings.Repeat("─", max(72-len([]rune(title)), 3)),
 		end, filepath.Join(j.Dir, sessionLog), rule)
 }

@@ -90,6 +90,9 @@ type Job struct {
 	plugin   *plugin.Plugin
 	workflow *plugin.Workflow
 	lock     *os.File
+
+	skipAttach bool // no terminal: attach steps are skipped
+	gui        bool // the VM window is shown: the banner says it ends the run
 }
 
 // New validates inputs (as returned by Workflow.ParseArgs) and creates the

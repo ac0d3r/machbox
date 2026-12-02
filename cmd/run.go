@@ -25,7 +25,6 @@ func newRunCommand() *cobra.Command {
 		network string
 		egress  string
 		echo    bool
-		attach  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "run [flags] <plugin> [<workflow> [inputs...]]",
@@ -35,11 +34,11 @@ func newRunCommand() *cobra.Command {
 			"after <workflow> sets the workflow's inputs (--<input> <value> or positional). " +
 			"Without <workflow>, lists the plugin's workflows; with --help after it, its inputs.\n\n" +
 			"Step logs, outputs and job.json are kept in ~/.machbox/jobs/<id>/, printed when the job ends.\n\n" +
-			"With --attach (or the workflow's attach), this terminal is then logged in to the guest as its " +
-			"console user, in the workdir, on a terminal the guest agent opens (no guest network needed); " +
-			"the VM is discarded when the session ends.",
+			"An attach step logs this terminal in to the guest as its console user, in the workdir, on a " +
+			"terminal the guest agent opens (no guest network needed); the step ends with the session. " +
+			"Without a terminal on stdin and stdout, attach steps are skipped.",
 		Example: "  machbox run --vm sonoma example analyze ./sample.zip\n" +
-			"  machbox run --gui --attach testdata/plugins/demo info ./sample\n" +
+			"  machbox run --gui testdata/plugins/demo explore ./sample\n" +
 			"  machbox run testdata/plugins/demo info ./sample",
 		Args:         cobra.MinimumNArgs(1),
 		SilenceUsage: true,
@@ -91,23 +90,12 @@ func newRunCommand() *cobra.Command {
 				}
 				logrus.Infof("workflow %s sets the guest network to %s; --network none turns it off", wf.Name, desc)
 			}
-			opts.Attach = wf.Attach
-			if cmd.Flags().Changed("attach") {
-				opts.Attach = plugin.Attach{Enabled: attach, Command: wf.Attach.Command}
-			}
-			stepless := len(wf.Steps) == 0
-			if stepless && !opts.Attach.Enabled {
-				return fmt.Errorf("workflow %s has no steps, only its terminal session: run it without --attach=false", wf.Name)
-			}
-			if opts.Attach.Enabled && (!isTerminal(os.Stdin) || !isTerminal(os.Stdout)) {
-				if cmd.Flags().Changed("attach") {
-					return errors.New("--attach needs a terminal: stdin and stdout are not one")
+			if wf.Attaches() && (!isTerminal(os.Stdin) || !isTerminal(os.Stdout)) {
+				if !slices.ContainsFunc(wf.Steps, func(st *plugin.Step) bool { return !st.Attach.Enabled }) {
+					return fmt.Errorf("workflow %s is terminal sessions only, and stdin and stdout are not a terminal", wf.Name)
 				}
-				if stepless {
-					return fmt.Errorf("workflow %s is a terminal session, but stdin and stdout are not a terminal", wf.Name)
-				}
-				return fmt.Errorf("workflow %s attaches a terminal session, but stdin and stdout are not a terminal; "+
-					"pass --attach=false to run it without one", wf.Name)
+				logrus.Warnf("stdin and stdout are not a terminal: workflow %s's attach steps will be skipped", wf.Name)
+				opts.SkipAttach = true
 			}
 			if echo {
 				opts.Echo = cmd.ErrOrStderr()
@@ -134,8 +122,6 @@ func newRunCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Capture, "pcap", false,
 		fmt.Sprintf("save guest traffic to network.pcap in the job directory (needs --network %s)", config.NetworkGateway))
 	cmd.Flags().BoolVar(&opts.Boot.GUI, "gui", false, "show the VM window")
-	cmd.Flags().BoolVar(&attach, "attach", false,
-		"after the steps, log this terminal in to the guest until the session ends (default: the workflow's attach)")
 	cmd.Flags().BoolVar(&echo, "show-output", false, "also print step output (always kept in the job's logs)")
 	return cmd
 }

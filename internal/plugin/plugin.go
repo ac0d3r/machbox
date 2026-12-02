@@ -62,9 +62,6 @@ type Workflow struct {
 	// Egress is the gateway's policy, gateway.EgressNone if omitted; other
 	// networks refuse one.
 	Egress gateway.Egress `yaml:"egress"`
-	// Attach is the terminal session machbox run attaches to the guest
-	// after the steps, unless it has --attach=false.
-	Attach Attach `yaml:"attach"`
 	// AIProxy, if set, is served at http://machbox.internal; it needs the
 	// gateway network, with any egress.
 	AIProxy *AIProxy `yaml:"ai_proxy"`
@@ -140,12 +137,12 @@ func decodeStrict(node *yaml.Node, v any) error {
 	return dec.Decode(v)
 }
 
-// Attach is a workflow's attach: true (the console user's login shell), a
-// command, or false (the default: no session).
+// Attach is a step's attach: true (the console user's login shell), a
+// command, or false (the default: a run step).
 type Attach struct {
 	Enabled bool
-	// Command runs in the session, as is (no templates); empty means the
-	// login shell.
+	// Command runs in the session in a login shell, templates expanded as
+	// in run; empty means the login shell itself.
 	Command []string
 }
 
@@ -258,13 +255,20 @@ func (w When) Runs(failed bool) bool {
 	}
 }
 
-// Step runs one command in the guest workdir.
+// Step runs one command in the guest workdir: a task (run) or a terminal
+// session (attach).
 type Step struct {
 	ID string `yaml:"id"`
 	// Run is the argv; templates are expanded in every element. A relative
 	// command containing a slash (tools/x) is resolved in the plugin
 	// directory, a bare name is looked up in the guest PATH.
 	Run []string `yaml:"run"`
+	// Attach logs this terminal in to the guest as its console user, in the
+	// workdir, running the command (as run's) in a login shell; the step
+	// ends with the session, which no timeout bounds. It fails only when
+	// the session cannot open or breaks, not on the command's exit status.
+	// machbox run skips it without a terminal on stdin and stdout.
+	Attach Attach `yaml:"attach"`
 	// Output is a file the step writes, relative to the workdir. It is
 	// copied back to the job directory after the step.
 	Output string `yaml:"output"`
@@ -404,8 +408,8 @@ func (wf *Workflow) validate() error {
 	if err := validateEnv(wf.Env); err != nil {
 		return err
 	}
-	if len(wf.Steps) == 0 && !wf.Attach.Enabled {
-		return errors.New("no steps and no attach: nothing to run")
+	if len(wf.Steps) == 0 {
+		return errors.New("no steps: nothing to run")
 	}
 	ids := map[string]*Step{}
 	outputs := map[string]string{}
@@ -434,8 +438,13 @@ func (wf *Workflow) validate() error {
 }
 
 func (st *Step) validate(wf *Workflow, earlier map[string]*Step) error {
-	if len(st.Run) == 0 || st.Run[0] == "" {
-		return errors.New("run is empty")
+	switch {
+	case st.Attach.Enabled && st.Run != nil:
+		return errors.New("run and attach exclude each other")
+	case st.Attach.Enabled:
+		st.Timeout = 0 // a session ends when the person ends it
+	case len(st.Run) == 0 || st.Run[0] == "":
+		return errors.New("needs run or attach")
 	}
 	if st.Output != "" && (!filepath.IsLocal(st.Output) || filepath.Clean(st.Output) == ".") {
 		return fmt.Errorf("output %q must be a relative path inside the workdir", st.Output)
@@ -499,4 +508,9 @@ func (st *Step) TimeoutOrDefault() time.Duration {
 		return st.Timeout
 	}
 	return DefaultStepTimeout
+}
+
+// Attaches reports whether a step of wf is a terminal session.
+func (wf *Workflow) Attaches() bool {
+	return slices.ContainsFunc(wf.Steps, func(st *Step) bool { return st.Attach.Enabled })
 }
