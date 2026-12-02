@@ -391,43 +391,62 @@ func TestWorkflowAIProxy(t *testing.T) {
 	}
 }
 
-func TestWorkflowAttach(t *testing.T) {
-	manifest := func(attach string) string {
-		m := "manifest_version: 1\nname: p\nworkflows:\n  w:\n"
-		if attach != "" {
-			m += "    attach: " + attach + "\n"
-		}
-		return m + "    steps: [{id: a, run: [x]}]\n"
+func TestStepAttach(t *testing.T) {
+	manifest := func(step string) string {
+		return "manifest_version: 1\nname: p\nworkflows:\n  w:\n    steps:\n      - " + step + "\n"
 	}
 	for in, want := range map[string]Attach{
-		"":                    {},
-		"false":               {},
-		"true":                {Enabled: true},
-		"[claude]":            {Enabled: true, Command: []string{"claude"}},
-		"[claude, --verbose]": {Enabled: true, Command: []string{"claude", "--verbose"}},
-		`["/bin/zsh", "-l"]`:  {Enabled: true, Command: []string{"/bin/zsh", "-l"}},
+		"{id: a, run: [x]}":                                           {},
+		"{id: a, run: [x], attach: false}":                            {},
+		"{id: a, attach: true}":                                       {Enabled: true},
+		"{id: a, attach: [claude]}":                                   {Enabled: true, Command: []string{"claude"}},
+		"{id: a, attach: [claude, --verbose]}":                        {Enabled: true, Command: []string{"claude", "--verbose"}},
+		`{id: a, attach: ["/bin/zsh", "-l"]}`:                         {Enabled: true, Command: []string{"/bin/zsh", "-l"}},
+		`{id: a, attach: ["${{ inputs.x }}"]}`:                        {Enabled: true, Command: []string{"${{ inputs.x }}"}},
+		"{id: a, attach: true, output: notes.md}":                     {Enabled: true},
+		"{id: a, attach: true, when: always}":                         {Enabled: true},
+		"{id: a, attach: true, continue_on_error: true, env: {A: b}}": {Enabled: true},
 	} {
-		p, err := Parse([]byte(manifest(in)))
+		m := manifest(in)
+		if strings.Contains(in, "inputs.x") {
+			m = strings.Replace(m, "  w:\n", "  w:\n    inputs: {x: {}}\n", 1)
+		}
+		p, err := Parse([]byte(m))
 		if err != nil {
-			t.Fatalf("attach %s: %v", in, err)
+			t.Fatalf("%s: %v", in, err)
 		}
-		if got := p.Workflows["w"].Attach; !reflect.DeepEqual(got, want) {
-			t.Errorf("attach %s = %+v, want %+v", in, got, want)
+		if got := p.Workflows["w"].Steps[0].Attach; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: attach = %+v, want %+v", in, got, want)
 		}
 	}
-	for _, m := range []string{
-		"manifest_version: 1\nname: p\nworkflows:\n  w:\n    attach: [claude]\n",
-		"manifest_version: 1\nname: p\nworkflows:\n  w:\n    attach: true\n    steps: []\n",
+
+	// A session has no timeout: one given is ignored.
+	p, err := Parse([]byte(manifest("{id: a, attach: true, timeout: 1m}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := p.Workflows["w"].Steps[0]; st.Timeout != 0 {
+		t.Errorf("attach step timeout = %s, want ignored", st.Timeout)
+	}
+	if !p.Workflows["w"].Attaches() {
+		t.Error("Attaches() = false for an attach step")
+	}
+
+	for _, in := range []string{
+		"{id: a, attach: claude}", "{id: a, attach: yes}", `{id: a, attach: "true"}`, "{id: a, attach: []}",
+		`{id: a, attach: [""]}`, "{id: a, attach: {cmd: x}}", "{id: a, attach: [[x]]}",
+		"{id: a, run: [x], attach: true}", "{id: a}", "{id: a, attach: false}",
+		`{id: a, attach: ["${{ inputs.nope }}"]}`,
 	} {
-		if p, err := Parse([]byte(m)); err != nil {
-			t.Errorf("attach without steps: %v", err)
-		} else if len(p.Workflows["w"].Steps) != 0 {
-			t.Errorf("steps = %v", p.Workflows["w"].Steps)
+		if _, err := Parse([]byte(manifest(in))); err == nil {
+			t.Errorf("%s accepted", in)
 		}
 	}
-	for _, in := range []string{"claude", "yes", `"true"`, "[]", `[""]`, "{cmd: x}", "[[x]]"} {
-		if _, err := Parse([]byte(manifest(in))); err == nil {
-			t.Errorf("attach %s accepted", in)
-		}
+}
+
+// A workflow needs steps.
+func TestWorkflowNeedsSteps(t *testing.T) {
+	if _, err := Parse([]byte("manifest_version: 1\nname: p\nworkflows:\n  w:\n    steps: []\n")); err == nil {
+		t.Error("a workflow without steps accepted")
 	}
 }

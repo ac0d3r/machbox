@@ -37,10 +37,9 @@ type Options struct {
 	// Capture writes guest traffic to network.pcap in the job directory;
 	// only the gateway supports it.
 	Capture bool
-	// Attach, when enabled, attaches a terminal session to the guest after
-	// the steps; the VM stops when it ends. The caller checks that stdin and
-	// stdout are a terminal.
-	Attach plugin.Attach
+	// SkipAttach skips the workflow's attach steps (terminal sessions): the
+	// caller sets it when stdin or stdout is not a terminal.
+	SkipAttach bool
 }
 
 // Run executes workflow wf with inputs in a fresh run of a baseline. The
@@ -67,6 +66,8 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 	if err != nil {
 		return nil, err
 	}
+	j.skipAttach = opts.SkipAttach
+	j.gui = opts.Boot.GUI
 	logrus.Infof("job %s: %s/%s on baseline %s (%s)", j.ID, p.Name, wf.Name, baseline.Name, baseline.UUID)
 
 	err = j.run(ctx, baseline, opts)
@@ -110,25 +111,7 @@ func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
 			return err
 		}
 		logrus.Debugf("guest workdir %s, share %s", wd.WorkPath, wd.SharePath)
-		err = j.execute(ctx, c, wd, opts.Echo)
-		if !opts.Attach.Enabled || ctx.Err() != nil {
-			return err
-		}
-		// The session follows: record the result now. A session that cannot
-		// start does not change it.
-		j.settle(err)
-		logrus.Infof("job %s %s: %s", j.ID, j.Status, j.Dir)
-		if serr := j.attach(ctx, &session{
-			guest:    c,
-			user:     user,
-			workDir:  wd.WorkPath,
-			command:  opts.Attach.Command,
-			baseline: baseline.Name,
-			gui:      opts.Boot.GUI,
-		}); serr != nil && ctx.Err() == nil {
-			logrus.Errorf("%v", serr)
-		}
-		return err
+		return j.execute(ctx, c, wd, opts.Echo)
 	})
 }
 

@@ -103,8 +103,8 @@ func TestDemoPluginNetworkManifest(t *testing.T) {
 			t.Errorf("%s: %s egress %s, ai_proxy %+v", name, wf.Network, wf.Egress, wf.AIProxy)
 		}
 	}
-	if wf := p.Workflows["ai-shell"]; len(wf.Steps) != 0 || !wf.Attach.Enabled || len(wf.Attach.Command) == 0 {
-		t.Errorf("ai-shell: steps %d, attach %+v", len(wf.Steps), wf.Attach)
+	if wf := p.Workflows["ai-shell"]; len(wf.Steps) != 1 || !wf.Steps[0].Attach.Enabled || len(wf.Steps[0].Attach.Command) == 0 {
+		t.Errorf("ai-shell: steps %+v", wf.Steps)
 	}
 }
 

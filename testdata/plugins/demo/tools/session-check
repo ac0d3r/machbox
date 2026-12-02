@@ -1,0 +1,17 @@
+#!/bin/sh
+# Usage: session-check <output>
+# attach-check's session: shows who the session runs as, their groups and
+# their terminal, writes the same to <output>, and exits 3.
+set -eu
+[ $# -eq 1 ] || { echo "usage: session-check <output>" >&2; exit 2; }
+out=$1
+
+t=$(tty)
+{
+	echo "user: $(id -un)"
+	echo "groups: $(id -G | wc -w | tr -d ' ')"
+	stat -f "terminal: %Su:%Sg %Sp" "$t"
+	echo "env: ${SESSION_CHECK:-unset}"
+} | tee "$out"
+echo "terminal: writable by name" >"$t"
+exit 3

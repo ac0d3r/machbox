@@ -51,11 +51,7 @@
     "workflow": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Needs steps, attach, or both: without steps, the session is the workflow.",
-      "anyOf": [
-        { "required": ["steps"], "properties": { "steps": { "minItems": 1 } } },
-        { "required": ["attach"], "properties": { "attach": { "not": { "const": false } } } }
-      ],
+      "required": ["steps"],
       "properties": {
         "inputs": {
           "description": "Declaration order is the positional argument order.",
@@ -73,14 +69,6 @@
           "description": "With network gateway only: what the guest reaches. none: only the gateway's DHCP, DNS (answering only its own names) and ai_proxy; public: public addresses; all: whatever the host can, but the host itself.",
           "enum": ["none", "public", "all"],
           "default": "none"
-        },
-        "attach": {
-          "description": "Terminal session machbox run attaches to the guest after the steps, unless it has --attach=false: true for the console user's login shell, or a command run as is (no templates), in the workdir. The VM is discarded when the session ends.",
-          "oneOf": [
-            { "type": "boolean" },
-            { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
-          ],
-          "default": false
         },
         "ai_proxy": {
           "description": "HTTP proxy served to the guest at http://machbox.internal (needs network gateway, with any egress): the guest's AI agents reach upstream through the host, which adds the API key, so the guest never holds it.",
@@ -103,6 +91,7 @@
         "env": { "$ref": "#/definitions/env" },
         "steps": {
           "type": "array",
+          "minItems": 1,
           "items": { "$ref": "#/definitions/step" }
         }
       }
@@ -131,7 +120,12 @@
     "step": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "run"],
+      "description": "A task (run) or a terminal session (attach), never both.",
+      "required": ["id"],
+      "oneOf": [
+        { "required": ["run"], "properties": { "attach": { "const": false } } },
+        { "required": ["attach"], "not": { "required": ["run"] }, "properties": { "attach": { "not": { "const": false } } } }
+      ],
       "properties": {
         "id": { "$ref": "#/definitions/ident" },
         "run": {
@@ -140,12 +134,20 @@
           "minItems": 1,
           "items": { "type": "string" }
         },
+        "attach": {
+          "description": "Instead of run: a terminal session, skipped when machbox run has no terminal on stdin and stdout. true: the console user's login shell; a command: run in that login shell, with templates and the plugin directory as in run. The terminal is logged in to the guest as the console user, in the workdir; the step ends with the session and fails only if the session cannot open or breaks, not on the command's exit status. timeout is ignored.",
+          "oneOf": [
+            { "type": "boolean" },
+            { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
+          ],
+          "default": false
+        },
         "output": {
           "description": "File the step writes, relative to the workdir; copied back to the job directory.",
           "type": "string"
         },
         "timeout": {
-          "description": "Go duration, e.g. 30s or 10m (default 10m). A timeout fails the step.",
+          "description": "Go duration, e.g. 30s or 10m (default 10m). A timeout fails the step. Attach steps ignore it.",
           "type": "string",
           "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
         },

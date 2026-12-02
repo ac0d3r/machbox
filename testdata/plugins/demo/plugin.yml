@@ -48,16 +48,19 @@ workflows:
         timeout: 1m
 
   # Describe the sample, then log the terminal in to the guest to look at
-  # it by hand; the VM is discarded when the shell exits.
+  # it by hand, also if describing it failed; the VM is discarded when the
+  # shell exits.
   explore:
     inputs:
       sample: { type: file, required: true, description: file to explore }
-    attach: true
     steps:
       - id: info
         run: [tools/info, -o, "${{ output }}", "${{ inputs.sample }}"]
         output: info.json
         timeout: 1m
+      - id: shell
+        attach: true
+        when: always
 
   # What the guest reaches: compare runs with --egress none, public, all
   # (with --pcap to see the traffic). probe.jsonl has a line per URL.
@@ -99,16 +102,25 @@ workflows:
     ai_proxy:
       upstream: https://api.anthropic.com
       key_env: ANTHROPIC_API_KEY
-    attach: [claude]
+    steps:
+      - id: claude
+        attach: [claude]
 
-  # Checks a terminal session in a real guest, with no typing: the step,
+  # Checks an attach step in a real guest, with no typing: the first step,
   # as root in the run's snapshot, puts the console user in 20 more groups,
   # past the 16 setgroups(2) takes; the session's command then shows the
-  # user's groups and that they own the terminal (user:tty crw--w----), and
-  # exits 3: machbox logs "session ended (exit 3)".
+  # user, their groups, that they own the terminal (user:tty crw--w----)
+  # and the step's env, writes it to session.txt, which comes back to the
+  # job directory, and exits 3: machbox logs "session ended (exit 3)" and
+  # the step still succeeds. The last step runs after the session.
   attach-check:
-    attach: [/bin/sh, -c, 'echo "groups: $(id -G | wc -w)"; t=$(tty); stat -f "terminal: %Su:%Sg %Sp" "$t"; echo "terminal: writable by name" > "$t"; exit 3']
     steps:
       - id: groups
         run: [tools/add-groups, "20"]
         timeout: 2m
+      - id: session
+        attach: [tools/session-check, "${{ output }}"]
+        output: session.txt
+        env: { SESSION_CHECK: "set by the step" }
+      - id: after
+        run: [cat, "${{ steps.session.output }}"]

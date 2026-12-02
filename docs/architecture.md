@@ -3,7 +3,7 @@
 machbox runs macOS guests on Apple's `Virtualization.framework`. The core does four things:
 
 - **Baseline management**: import a VirtualBuddy VM once, keep it in machbox's own bundle format.
-- **Disposable runs**: every boot works on an APFS copy-on-write snapshot plus a read-only share, discarded afterwards; with `--attach`, after a terminal session in the guest.
+- **Disposable runs**: every boot works on an APFS copy-on-write snapshot plus a read-only share, discarded afterwards; a step can log the terminal in to the guest for a session in between.
 - **Guest agent**: an HTTP API inside the guest, reached over virtio-vsock, that runs host-issued tasks.
 - **Guest network**: none by default (a workflow may set its own); `--network gateway` goes through a host gateway that enforces an egress policy (`--egress`) and with `--pcap` saves every frame.
 
@@ -129,14 +129,17 @@ workflows:
   explore:
     inputs:
       sample: { type: file, required: true }
-    attach: [claude]        # after the steps, a session running claude (true: the login shell); --attach=false skips it
     steps:
       - id: info
         run: [tools/info, -o, "${{ output }}", "${{ inputs.sample }}"]
         output: info.json
+      - id: session
+        attach: [claude]                # instead of run: a session running claude (true: the login shell)
+        when: always                    # also after a failure; no timeout applies
+        output: notes.md                # collected when the session ends
 ```
 
-Templates only substitute: `${{ inputs.<name> }}`, `${{ output }}`, `${{ steps.<id>.output }}` and `${{ steps.<id>.status }}` (an earlier step; `succeeded`, `failed`, `timed_out` or `skipped`), `${{ plugin_dir }}`. A command with a slash (`tools/x`) is resolved in the plugin directory; a bare name in the guest `PATH` (the agent's includes Homebrew and `/usr/local/bin`; an `env` PATH replaces it). Only the command is resolved this way: a relative path in an argument is relative to the workdir, so pass plugin files as `${{ plugin_dir }}/<path>`, e.g. `run: [bash, "${{ plugin_dir }}/scripts/x.sh"]`.
+Templates (in `run` and `attach`) only substitute: `${{ inputs.<name> }}`, `${{ output }}`, `${{ steps.<id>.output }}` and `${{ steps.<id>.status }}` (an earlier step; `succeeded`, `failed`, `timed_out` or `skipped`), `${{ plugin_dir }}`. A command with a slash (`tools/x`) is resolved in the plugin directory; a bare name in the guest `PATH` (the agent's includes Homebrew and `/usr/local/bin`; an `env` PATH replaces it). Only the command is resolved this way: a relative path in an argument is relative to the workdir, so pass plugin files as `${{ plugin_dir }}/<path>`, e.g. `run: [bash, "${{ plugin_dir }}/scripts/x.sh"]`.
 
 Before the first step, a job waits up to 5 minutes for the baseline's automatic login (the agent starts earlier, at the login window). Steps run as root, like the agent. Running the sample as the logged-in user (baselines log in automatically, see [Environment Setup](./environment-setup.md)) is up to the plugin: its root tools drop privileges when they launch the sample. Host safety never relies on that.
 
@@ -144,7 +147,7 @@ Once a sample runs, it controls the guest, agent included, so the host trusts no
 
 In the guest, the plugin directory and file inputs are on the read-only share (`plugin/`, `inputs/<input>/<file name>`). `${{ inputs.sample }}` is the absolute path of that file on the share; a tool that needs to change it (clear its attributes, make it executable, unpack it in place) copies it into the workdir first. Every step runs with the same writable workdir as cwd. The guest never writes to the host: after each step the host pulls its declared output through `GET /v1/files` (capped at `job.MaxOutputSize`).
 
-A job's VM stops once its steps are done, also with `--gui`, unless the run attaches a session (`--attach` or the workflow's `attach`). Then `job.json` gets the workflow's result and the job directory is logged, and the terminal is logged in to the guest: the console user, in the workdir (given to them first), running the workflow's command in a login shell, or the login shell itself. The VM is discarded when the session ends: the command exits, `~.` disconnects, the window is closed, the guest shuts down, or machbox gets SIGHUP or SIGTERM. A failed job still gets its session; the exit status is the job's. A workflow with `attach` may have no steps: the session is then the workflow (file inputs stay on the share), and `--attach=false` cannot run it. `caffeinate` keeps the host awake while a run's VM is up.
+A job's VM stops once its steps are done, also with `--gui`. An attach step logs the terminal in to the guest instead of running a task: the console user, in the workdir (given to them first), running its command in a login shell, or the login shell itself. The step ends with the session: the command exits or `~.` disconnects; no timeout applies. It fails only if the session cannot open or breaks, not on the command's exit status, and `when`, `continue_on_error`, `env` and `output` work as for any step; the next steps run after it. Closing the window, the guest shutting down, or SIGHUP or SIGTERM to machbox end the session and the run with it, which fails no step: the job keeps the result so far. Without a terminal on stdin and stdout, machbox skips attach steps, with a warning, and refuses a workflow of nothing else. `caffeinate` keeps the host awake while a run's VM is up.
 
 The guest agent opens the session's terminal (`POST /v1/tty`): a pseudo-terminal that belongs to the console user (group `tty`, mode 0620, as login leaves it), whose command runs as that user, with their groups and a login's environment (`HOME`, `USER`, `SHELL`, `PATH`, and their own `TMPDIR`) plus the host terminal's `TERM`, `COLORTERM`, `LANG` and `LC_*`, in a new session with the terminal as its controlling one. The guest needs no network. The console user name the guest reports is checked on both sides.
 
@@ -158,7 +161,7 @@ On the host, a job keeps only `~/.machbox/jobs/<id>/`:
 | `logs/<step>.log` | step stdout and stderr |
 | `outputs/<output>` | each step's output, including partial output of a failed step |
 | `network.pcap` | with `--pcap`: every guest frame, refused ones included, captured on the host |
-| `machbox.log` | with `--attach`: machbox's log during the session |
+| `machbox.log` | with an attach step: machbox's log during its sessions |
 
 Installed plugins ([usage](./plugins.md)) live in `~/.machbox/plugins/<owner>/<repo>/`: the repository, not the manifest `name`, identifies a plugin, so two plugins sharing a name never replace each other. `plugin install` takes a GitHub release's `.tar.gz` (`<repo>.tar.gz` if there are several) with `plugin.yml` at its root or in its only directory. It checks GitHub's SHA-256 digest of the asset when GitHub reports one, accepts only regular files and directories, and records the tag in `.machbox-source.json`; `plugin update` reinstalls when the latest tag differs, swapping the directory in one rename.
 
@@ -205,7 +208,9 @@ workflows:
     ai_proxy:
       upstream: https://api.anthropic.com   # base URL; the request's path is appended
       key_env: ANTHROPIC_API_KEY            # host environment variable, read when the run starts
-    attach: [claude]
+    steps:
+      - id: claude
+        attach: [claude]
 ```
 
 The gateway's DNS then answers `machbox.internal` with the gateway's address, where port 80 serves plain HTTP (`pkg/vm/gateway.Proxy`). Each request goes to `upstream` plus its path and query, from the host (`HTTPS_PROXY` applies), with the guest's credential replaced by the key in the same place, so every client keeps its provider's scheme: `Authorization: Bearer`, `x-api-key` (Anthropic), `x-goog-api-key` or a `key` query parameter (Gemini); a request with none gets `Authorization: Bearer`. The guest holds only a placeholder, so the key is neither in the guest nor in `network.pcap`. Responses are flushed as they arrive, so SSE streams.
@@ -216,7 +221,7 @@ The gateway's DNS then answers `machbox.internal` with the gateway's address, wh
 - Only API keys work: subscription logins (Claude Pro/Max, ChatGPT, Google sign-in) are OAuth flows tied to the provider's own endpoints.
 - A plugin's `ai_proxy` decides which host variable goes where, and which host service the guest reaches: check it in a plugin you did not write.
 
-machbox does not configure the guest's agents: point them at `http://machbox.internal` in the baseline ([Environment Setup](./environment-setup.md#ai-agents)), or in the plugin (`env` for steps, an `attach` command such as `[env, ANTHROPIC_BASE_URL=http://machbox.internal, ANTHROPIC_API_KEY=machbox, claude]`).
+machbox does not configure the guest's agents: point them at `http://machbox.internal` in the baseline ([Environment Setup](./environment-setup.md#ai-agents)), or in the plugin, with a step's `env`, attach steps included.
 
 `vm import` and `vm setup` always boot with `nat`.
 
