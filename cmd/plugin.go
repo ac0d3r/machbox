@@ -54,8 +54,7 @@ func newPluginInstallCommand() *cobra.Command {
 		Long: "Downloads the plugin archive (.tar.gz) of a GitHub release, the latest unless " +
 			"--version names one, and installs it as ~/.machbox/plugins/<owner>/<repo>. " +
 			"Other commands and run take owner/repo, or the plugin's name while only one " +
-			"installed plugin has it. " +
-			"Set GITHUB_TOKEN to raise GitHub's rate limit.",
+			"installed plugin has it.",
 		Example:      "  machbox plugin install https://github.com/user/machbox-plugin --version v0.1.0",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
