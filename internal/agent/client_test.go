@@ -343,3 +343,20 @@ func TestCheckWithoutAgentSupport(t *testing.T) {
 		t.Error("check succeeded against an agent without it")
 	}
 }
+
+func TestCleanGuestField(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"macOS", "macOS"},
+		{"15.1 (24B83)", "15.1 (24B83)"},
+		{"x\x1b]0;pwned\x07y", "x?]0;pwned?y"},
+		{"a\nb\tc\x7f", "a?b?c?"},
+		{"c1\u009bm", "c1?m"},
+		{"bad\xffutf8", "bad?utf8"},
+		{strings.Repeat("a", maxGuestField+10), strings.Repeat("a", maxGuestField) + "…"},
+	}
+	for _, tt := range tests {
+		if got := clean(tt.in); got != tt.want {
+			t.Errorf("clean(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}

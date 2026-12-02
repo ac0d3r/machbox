@@ -313,10 +313,6 @@ func (s *Store) get(ctx context.Context, u, accept string) (*http.Response, erro
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
-	// A token raises GitHub's rate limit for anonymous requests.
-	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" && strings.HasPrefix(u, s.apiOrDefault()) {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
 	c := s.Client
 	if c == nil {
 		c = http.DefaultClient

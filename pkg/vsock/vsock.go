@@ -106,7 +106,20 @@ func socket() (int, error) {
 	return fd, nil
 }
 
+// Accept returns the next connection from the host. Connections from any
+// other peer, such as a process in this guest dialing its own CID, are
+// closed: the agent runs tasks as root with no other authentication.
 func (l *listener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.accept()
+		if err != nil || c != nil {
+			return c, err
+		}
+	}
+}
+
+// accept returns nil, nil for a connection it refused.
+func (l *listener) accept() (net.Conn, error) {
 	var (
 		nfd  int
 		peer unix.Sockaddr
@@ -138,6 +151,11 @@ func (l *listener) Accept() (net.Conn, error) {
 	if !ok {
 		_ = unix.Close(nfd)
 		return nil, fmt.Errorf("peer is not SockaddrVM: %T", peer)
+	}
+	if vm.CID != unix.VMADDR_CID_HOST {
+		_ = unix.Close(nfd)
+		fmt.Fprintf(os.Stderr, "vsock: refused connection from cid %d port %d\n", vm.CID, vm.Port)
+		return nil, nil
 	}
 	// Darwin inherits O_NONBLOCK from the listening socket; set it
 	// explicitly so os.NewFile registers the fd with the netpoller.

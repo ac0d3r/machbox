@@ -19,8 +19,6 @@ REPO                 NAME     VERSION
 user/machbox-plugin  example  0.1.0
 ```
 
-Set `GITHUB_TOKEN` if GitHub rate-limits the requests.
-
 ## Run
 
 ```sh

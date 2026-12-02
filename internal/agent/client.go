@@ -228,12 +228,30 @@ func LogGuest(info GuestInfo, features []string) {
 	}
 	ip := ""
 	if len(info.IPs) > 0 {
-		ip = ", ip " + strings.Join(info.IPs, ",")
+		ip = ", ip " + clean(strings.Join(info.IPs, ","))
 	}
 	logrus.Infof("guest ready: %s %s (%s), host %q, agent %s as %s%s, features: %s",
-		info.OSName, info.OSVersion, info.BuildVersion,
-		info.Hostname, info.AgentVersion, info.Username, ip, f)
+		clean(info.OSName), clean(info.OSVersion), clean(info.BuildVersion),
+		info.Hostname, clean(info.AgentVersion), clean(info.Username), ip, f)
 	if info.Username != "root" {
-		logrus.Warnf("guest agent running as non-root user: %s", info.Username)
+		logrus.Warnf("guest agent running as non-root user: %s", clean(info.Username))
 	}
+}
+
+// maxGuestField caps a guest-reported value in the log.
+const maxGuestField = 256
+
+// clean makes a value the guest reports safe to print: a sample may control
+// the guest, agent included, so control characters (terminal escapes) are
+// replaced and the length is capped.
+func clean(s string) string {
+	if len(s) > maxGuestField {
+		s = s[:maxGuestField] + "…"
+	}
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 {
+			return '?'
+		}
+		return r
+	}, strings.ToValidUTF8(s, "?"))
 }
