@@ -52,6 +52,7 @@ machbox run ac0d3r/machbox-malware            # list its workflows
 ## Plugins
 
 - [machbox-malware](https://github.com/ac0d3r/machbox-malware): macOS malware analysis.
+- [machbox-re](https://github.com/ac0d3r/machbox-re): reverse engineering with an AI agent.
 
 ## Acknowledgments
 
