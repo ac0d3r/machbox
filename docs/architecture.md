@@ -2,12 +2,12 @@
 
 machbox runs macOS guests on Apple's `Virtualization.framework`. The core does four things:
 
-- **Baseline management**: import a VirtualBuddy VM once, keep it in machbox's own bundle format.
-- **Disposable runs**: every boot works on an APFS copy-on-write snapshot plus a read-only share, discarded afterwards; a step can log the terminal in to the guest for a session in between.
-- **Guest agent**: an HTTP API inside the guest, reached over virtio-vsock, that runs host-issued tasks.
-- **Guest network**: none by default (a workflow may set its own); `--network gateway` goes through a host gateway that enforces an egress policy (`--egress`) and with `--pcap` saves every frame.
+- **[Baselines](#baselines)**: import a VirtualBuddy VM once, keep it in machbox's own bundle format.
+- **[Runs](#runs)**: every boot works on an APFS copy-on-write snapshot plus a read-only share, discarded afterwards.
+- **[Guest agent](#guest-agent)**: an HTTP API inside the guest, reached over virtio-vsock, that runs host-issued tasks and terminal sessions.
+- **[Network](#network)**: none by default; `--network gateway` goes through a host gateway that enforces an egress policy.
 
-The modules, and what crosses the line between host and guest. Each has a section below, with its own diagram: [Baselines](#baselines), [Runs](#runs) (boot), [Guest agent](#guest-agent), [Plugins and jobs](#plugins-and-jobs), [Network](#network).
+[Plugins and jobs](#plugins-and-jobs) build on them: a job runs one plugin workflow in one run. The modules, and what crosses the line between host and guest:
 
 ```mermaid
 flowchart LR
@@ -64,7 +64,7 @@ Commands coordinate through a `flock` on the baseline directory. `vm import` and
 
 Booting never reads VirtualBuddy metadata again. Baselines imported by old versions (a whole `.vbvm` copy, without `config.json`) are refused: remove them and import again.
 
-Import and `vm setup` boot the baseline with a GUI and `guest.dmg` attached. The user runs Machbox Setup from it. Until the window closes, the host has the agent check the guest every few seconds (`GET /v1/check`); the baseline is ready once a compatible `AgentVersion` answers with automatic login on. The DMG is embedded in the binary and extracted to `data/guest-<sha256[:12]>.dmg` only when needed, atomically and read-only.
+Import and `vm setup` boot the baseline with a GUI, `nat` networking and `guest.dmg` attached. The user runs Machbox Setup from it. Until the window closes, the host has the agent check the guest every few seconds (`GET /v1/check`); the baseline is ready once a compatible [agent](#guest-agent) answers with automatic login on. The DMG is embedded in the binary and extracted to `data/guest-<sha256[:12]>.dmg` only when needed, atomically and read-only.
 
 When the window closes, the host records the guest's OS version and the baseline's **features** from the last ready check: `agent`, `autologin`, and whichever of `rosetta`, `clt`, `full-disk-access` are in place, plus `sip-disabled` when SIP is off (`agent.Features`). Only import and setup change a baseline, so the record stays accurate. Plugins that need SIP off require `sip: disabled`, plugins that need tools require `features`, and baselines are chosen by those records before boot; after boot, SIP is confirmed against the live guest.
 
@@ -80,7 +80,7 @@ A run (`internal/vm.Run`) owns one directory, `~/.machbox/runs/run-*/`:
 
 `Close` removes the directory. Runs whose owner died (lock acquirable) are swept by the next `NewRun`.
 
-A job boots its run like this (`Run.Boot`); the VM is stopped at once when the steps are done, since the snapshot is discarded anyway:
+A job boots its run like this (`Run.Boot`); the VM is stopped at once when the steps are done, also with `--gui`, since the snapshot is discarded anyway:
 
 ```mermaid
 sequenceDiagram
@@ -165,7 +165,7 @@ A plugin is a directory with a `plugin.yml` and the command-line tools its workf
 manifest_version: 1         # plugin contract version (plugin.ManifestVersion)
 name: demo
 version: 0.1.0
-requires:                   # checked against the baseline record before boot, and the live guest after
+requires:                   # how baselines are matched: see Baselines
   macos: ">=13.0"           # comma-separated constraints: >= <= == > <
   # sip: disabled           # disabled | enabled | omitted (any)
   # features: [rosetta, clt] # baseline features, see below; omitted (any). ssh is deprecated: met by any baseline
@@ -207,17 +207,17 @@ workflows:
 
 Templates (in `run` and `attach`) only substitute: `${{ inputs.<name> }}`, `${{ output }}`, `${{ steps.<id>.output }}` and `${{ steps.<id>.status }}` (an earlier step; `succeeded`, `failed`, `timed_out` or `skipped`), `${{ plugin_dir }}`. A command with a slash (`tools/x`) is resolved in the plugin directory; a bare name in the guest `PATH` (the agent's includes Homebrew and `/usr/local/bin`; an `env` PATH replaces it). Only the command is resolved this way: a relative path in an argument is relative to the workdir, so pass plugin files as `${{ plugin_dir }}/<path>`, e.g. `run: [bash, "${{ plugin_dir }}/scripts/x.sh"]`.
 
-Before the first step, a job waits up to 5 minutes for the baseline's automatic login (the agent starts earlier, at the login window). Steps run as root, like the agent. Running the sample as the logged-in user (baselines log in automatically, see [Environment Setup](./environment-setup.md)) is up to the plugin: its root tools drop privileges when they launch the sample. Host safety never relies on that.
+The agent starts at the login window, so a job waits for automatic login before the first step ([Runs](#runs)). Steps run as root, like the agent. Running the sample as the logged-in user (baselines log in automatically, see [Environment Setup](./environment-setup.md)) is up to the plugin: its root tools drop privileges when they launch the sample. Host safety never relies on that.
 
 Once a sample runs, it controls the guest, agent included, so the host trusts nothing the guest sends to be small or timely: it enforces every timeout itself (plus a 30 s grace), caps step logs at 64 MiB and outputs at 512 MiB, and strips control characters from guest error text before storing or printing it.
 
-In the guest, the plugin directory and file inputs are on the read-only share (`plugin/`, `inputs/<input>/<file name>`). `${{ inputs.sample }}` is the absolute path of that file on the share; a tool that needs to change it (clear its attributes, make it executable, unpack it in place) copies it into the workdir first. Every step runs with the same writable workdir as cwd. The guest never writes to the host: after each step the host pulls its declared output through `GET /v1/files` (capped at `job.MaxOutputSize`).
+In the guest, the plugin directory and file inputs are on the read-only share (`plugin/`, `inputs/<input>/<file name>`). `${{ inputs.sample }}` is the absolute path of that file on the share; a tool that needs to change it (clear its attributes, make it executable, unpack it in place) copies it into the workdir first. Every step runs with the same writable workdir as cwd. The guest never writes to the host: after each step the host pulls its declared output through `GET /v1/files`.
 
-A job's VM stops once its steps are done, also with `--gui`. An attach step logs the terminal in to the guest instead of running a task: the console user, in the workdir (given to them first), running its command in a login shell, or the login shell itself. The step ends with the session: the command exits or `~.` disconnects; no timeout applies. It fails only if the session cannot open or breaks, not on the command's exit status, and `when`, `continue_on_error`, `env` and `output` work as for any step; the next steps run after it. Closing the window, the guest shutting down, or SIGHUP or SIGTERM to machbox end the session and the run with it, which fails no step: the job keeps the result so far. Without a terminal on stdin and stdout, machbox skips attach steps, with a warning, and refuses a workflow of nothing else. `caffeinate` keeps the host awake while a run's VM is up.
+An attach step logs the terminal in to the guest instead of running a task: the console user, in the workdir (given to them first), running its command in a login shell, or the login shell itself. The step ends with the session: the command exits or `~.` disconnects; no timeout applies. It fails only if the session cannot open or breaks, not on the command's exit status, and `when`, `continue_on_error`, `env` and `output` work as for any step; the next steps run after it. Closing the window, the guest shutting down, or SIGHUP or SIGTERM to machbox end the session and the run with it, which fails no step: the job keeps the result so far. Without a terminal on stdin and stdout, machbox skips attach steps, with a warning, and refuses a workflow of nothing else.
 
 The guest agent opens the session's terminal (`POST /v1/tty`): a pseudo-terminal that belongs to the console user (group `tty`, mode 0620, as login leaves it), whose command runs as that user, with their groups and a login's environment (`HOME`, `USER`, `SHELL`, `PATH`, and their own `TMPDIR`) plus the host terminal's `TERM`, `COLORTERM`, `LANG` and `LC_*`, in a new session with the terminal as its controlling one. The guest needs no network. The console user name the guest reports is checked on both sides.
 
-The connection carries frames, a type byte and a big-endian length before each payload, capped at 64 KiB both ways: keyboard input and window sizes go to the guest, terminal output and finally the exit status (128+n for a signal) come back. machbox puts the host terminal in raw mode for the session, follows its size on `SIGWINCH`, reads `~.` at the start of a line as disconnect (`~~` sends a `~`), and stops reading the keyboard before it gives the terminal back. Neither side waits on the other to read input, so a stuck guest cannot block `~.`, and a program that reads no input cannot keep the agent from seeing the host go; a full queue drops input. When the host goes away, the agent closes the terminal and hangs up the session's processes, then kills them 3 s later if its leader is still there. machbox refuses to attach before boot without a terminal on stdin and stdout, and logs to the job's `machbox.log` while the session owns the terminal. `testdata/plugins/demo`'s `attach-check` workflow checks a session in a real guest; `explore` is a login shell to try `~.` and resizing in.
+The connection carries frames, a type byte and a big-endian length before each payload, capped at 64 KiB both ways: keyboard input and window sizes go to the guest, terminal output and finally the exit status (128+n for a signal) come back. machbox puts the host terminal in raw mode for the session, follows its size on `SIGWINCH`, reads `~.` at the start of a line as disconnect (`~~` sends a `~`), and stops reading the keyboard before it gives the terminal back. Neither side waits on the other to read input, so a stuck guest cannot block `~.`, and a program that reads no input cannot keep the agent from seeing the host go; a full queue drops input. When the host goes away, the agent closes the terminal and hangs up the session's processes, then kills them 3 s later if its leader is still there. machbox logs to the job's `machbox.log` while the session owns the terminal. `testdata/plugins/demo`'s `attach-check` workflow checks a session in a real guest; `explore` is a login shell to try `~.` and resizing in.
 
 On the host, a job keeps only `~/.machbox/jobs/<id>/`:
 
@@ -226,10 +226,10 @@ On the host, a job keeps only `~/.machbox/jobs/<id>/`:
 | `job.json` | plugin, inputs, baseline, guest info, status/error/timing of every step |
 | `logs/<step>.log` | step stdout and stderr |
 | `outputs/<output>` | each step's output, including partial output of a failed step |
-| `network.pcap` | with `--pcap`: every guest frame, refused ones included, captured on the host |
+| `network.pcap` | with `--pcap`: the guest's traffic ([Network](#network)) |
 | `machbox.log` | with an attach step: machbox's log during its sessions |
 
-Installed plugins ([usage](./plugins.md)) live in `~/.machbox/plugins/<owner>/<repo>/`: the repository, not the manifest `name`, identifies a plugin, so two plugins sharing a name never replace each other. `plugin install` takes a GitHub release's `.tar.gz` (`<repo>.tar.gz` if there are several) with `plugin.yml` at its root or in its only directory. It checks GitHub's SHA-256 digest of the asset when GitHub reports one, accepts only regular files and directories, and records the tag in `.machbox-source.json`; `plugin update` reinstalls when the latest tag differs, swapping the directory in one rename.
+Installed plugins ([usage](./plugins.md)) live in `~/.machbox/plugins/<owner>/<repo>/`: the repository, not the manifest `name`, identifies a plugin, so two plugins sharing a name never replace each other. `plugin install` downloads the release asset ([layout](./plugins.md#writing-a-plugin)). It checks GitHub's SHA-256 digest of the asset when GitHub reports one, accepts only regular files and directories, and records the tag in `.machbox-source.json`; `plugin update` reinstalls when the latest tag differs, swapping the directory in one rename.
 
 `internal/job` tests run the demo plugin's workflows against a loopback agent.
 
@@ -241,7 +241,7 @@ The network carries the guest's traffic; with `gateway`, the egress policy decid
 |---------|-|
 | `none` | no network device |
 | `nat` | vz NAT (vmnet): the guest reaches whatever the host can, its LAN included; the system forwards the traffic, so no policy applies and it cannot be captured |
-| `gateway` | user-mode gateway on the host, under its egress policy; `--pcap` saves every frame |
+| `gateway` | user-mode gateway on the host, under its egress policy; `--pcap` captures it |
 
 | Egress (`gateway` only) | The guest reaches |
 |--------|-------------------|
@@ -314,7 +314,6 @@ The gateway's DNS then answers `machbox.internal` with the gateway's address, wh
 
 machbox does not configure the guest's agents: point them at `http://machbox.internal` in the baseline ([Environment Setup](./environment-setup.md#ai-agents)), or in the plugin, with a step's `env`, attach steps included.
 
-`vm import` and `vm setup` always boot with `nat`.
 
 ## Packages
 
