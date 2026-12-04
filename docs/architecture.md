@@ -7,53 +7,35 @@ machbox runs macOS guests on Apple's `Virtualization.framework`. The core does f
 - **Guest agent**: an HTTP API inside the guest, reached over virtio-vsock, that runs host-issued tasks.
 - **Guest network**: none by default (a workflow may set its own); `--network gateway` goes through a host gateway that enforces an egress policy (`--egress`) and with `--pcap` saves every frame.
 
-One run, from baseline to job directory. The guest boots from a clone and sees host files only through the read-only share; the host pulls results out of the workdir. Dashed arrows are reads.
+The modules, and what crosses the line between host and guest. Each has a section below, with its own diagram: [Baselines](#baselines), [Runs](#runs) (boot), [Guest agent](#guest-agent), [Plugins and jobs](#plugins-and-jobs), [Network](#network).
 
 ```mermaid
 flowchart LR
     subgraph Host["Host · trusted"]
         direction TB
-        CLI["machbox run<br>job runner"]
-        subgraph Store["~/.machbox"]
-            Plugin["plugins/ · file inputs"]
-            Baseline["vms/UUID/<br>baseline, never modified"]
-            subgraph RunDir["runs/run-*/ · removed after the run"]
-                Snap["vm/<br>APFS clone"]
-                Share["share/<br>plugin/ · inputs/"]
-            end
-            Job["jobs/ID/<br>job.json · logs · outputs · network.pcap"]
-        end
-        GW["gateway<br>egress policy · DNS · pcap"]
-        Proxy["AI proxy<br>adds the key"]
+        CLI["CLI<br>cmd"]
+        Job["jobs<br>internal/job"]
+        Run["runs and boot<br>internal/vm · pkg/vm"]
+        GW["network gateway<br>pkg/vm/gateway"]
+        Store[("~/.machbox<br>vms · runs · jobs · plugins")]
     end
-
     subgraph Guest["Guest VM · hostile once a sample runs"]
-        Agent["machbox-guest, root<br>vsock port 12345"]
+        Agent["guest agent<br>machbox-guest"]
         Task["steps · attach sessions"]
-        Mount["/tmp/machbox-share<br>read-only"]
-        Work["/tmp/machbox-work<br>writable"]
     end
+    Net(("Internet / LAN<br>AI upstream"))
 
-    Net(("Internet / LAN"))
-    Up(("AI upstream"))
-
-    Baseline -->|clonefile| Snap
-    Plugin -->|clone| Share
-    Snap -->|boot disk| Guest
-    Share -->|virtiofs| Mount
-    CLI -->|HTTP and tty over vsock| Agent
-    Agent -->|exec / pty| Task
-    Mount -.->|read| Task
-    Task -->|write| Work
-    Work -.->|host pulls with GET /v1/files| CLI
     CLI --> Job
-    Guest <-->|virtio-net, network gateway only| GW
-    GW -->|egress none / public / all| Net
-    GW --> Proxy -->|key from host env| Up
-    GW -->|pcap| Job
+    Job -->|boot| Run
+    Run -->|snapshot, share| Store
+    Job -->|job.json, logs, outputs| Store
+    Run -->|disk, virtiofs, vsock, virtio-net| Guest
+    Run -->|starts, gateway network only| GW
+    Job <-->|HTTP and tty over vsock| Agent
+    Agent --> Task
+    Guest <-->|frames| GW
+    GW -->|egress policy, AI proxy| Net
 ```
-
-The network part applies to `--network gateway` only. With `none` (the default) the guest has no network device; with `nat` it goes through vz NAT, with no policy or capture (see [Network](#network)).
 
 ## Baselines
 
@@ -98,9 +80,66 @@ A run (`internal/vm.Run`) owns one directory, `~/.machbox/runs/run-*/`:
 
 `Close` removes the directory. Runs whose owner died (lock acquirable) are swept by the next `NewRun`.
 
+A job boots its run like this (`Run.Boot`); the VM is stopped at once when the steps are done, since the snapshot is discarded anyway:
+
+```mermaid
+sequenceDiagram
+    participant J as job (internal/job)
+    participant R as run (internal/vm)
+    participant G as gateway
+    participant V as VM (Virtualization.framework)
+    participant A as guest agent
+
+    J->>R: NewRun: lock runs/run-*/, clone the baseline into vm/
+    J->>R: copy the plugin and file inputs into share/
+    R->>G: start, gateway network only
+    R->>V: configure and start, caffeinate the host
+    Note over R,V: snapshot disk, read-only virtiofs share,<br/>vsock, network device if any
+    loop every second, up to 15 min
+        R->>A: GET /v1/info over vsock
+    end
+    R->>R: AgentVersion must match the host's
+    J->>J: workflow requirements, SIP read live
+    loop up to 5 min
+        J->>A: GET /v1/info until a console user is logged in
+    end
+    J->>A: POST /v1/workdir, then the steps
+    R->>V: stop
+    R->>G: close, flush network.pcap
+    J->>R: Close removes runs/run-*/
+```
+
 ## Guest agent
 
-`machbox-guest` is a LaunchDaemon in the guest, listening on vsock port `12345`. The host dials through `VZVirtioSocketDevice`; requests are plain HTTP/1.1:
+`machbox-guest` is a LaunchDaemon in the guest, listening on vsock port `12345`. The host dials through `VZVirtioSocketDevice`; nothing else reaches it. Results only ever come back by the host asking for them:
+
+```mermaid
+flowchart LR
+    subgraph Host["Host"]
+        Client["agent.Client<br>internal/agent"]
+        Out[("jobs/ID/<br>logs · outputs")]
+    end
+    subgraph Guest["Guest VM"]
+        Agent["machbox-guest<br>LaunchDaemon, root"]
+        Task["step processes<br>root, cwd: workdir"]
+        TTY["attach session<br>console user, own pty"]
+        Share["/tmp/machbox-share<br>read-only"]
+        Work["/tmp/machbox-work<br>writable"]
+    end
+
+    Client -->|info, check, workdir, exec, exec/stream| Agent
+    Client <-->|tty upgrade, frames both ways| Agent
+    Agent --> Task
+    Agent --> TTY
+    Share -.->|read| Task
+    Task -->|write| Work
+    TTY -->|write| Work
+    Work -.->|read through os.Root| Agent
+    Agent -.->|GET /v1/files, host pulls| Client
+    Client -->|capped at 512 MiB| Out
+```
+
+Requests are plain HTTP/1.1:
 
 | Endpoint | Description |
 |----------|-------------|
@@ -209,6 +248,31 @@ The network carries the guest's traffic; with `gateway`, the egress policy decid
 | `none` | nothing beyond the gateway itself (below) |
 | `public` | public addresses |
 | `all` | whatever the host can, its LAN included, but not the host itself |
+
+```mermaid
+flowchart LR
+    NIC["guest virtio-net"]
+    subgraph GW["gateway, on the host"]
+        Relay["relay<br>checks every guest frame"]
+        subgraph Stack["gvisor-tap-vsock stack"]
+            Svc["192.168.127.1<br>DHCP · DNS · AI proxy port 80"]
+            Fwd["forwarders<br>dial from the host"]
+        end
+    end
+    Pcap[("network.pcap")]
+    Drop["dropped silently"]
+    Net(("what the egress<br>policy allows"))
+    Res["host resolver"]
+    Up(("AI upstream"))
+
+    NIC <-->|socketpair| Relay
+    Relay -->|allowed| Stack
+    Relay -->|refused| Drop
+    Relay -->|every frame, with pcap| Pcap
+    Fwd --> Net
+    Svc -->|other names, egress public or all| Res
+    Svc -->|key added on the host| Up
+```
 
 The gateway (`pkg/vm/gateway`) attaches the guest to a gvisor-tap-vsock stack over a datagram socketpair (`VZFileHandleNetworkDeviceAttachment`); `Run.Boot` owns its lifetime. The stack's forwarders dial whatever address a packet is for, so a relay between the VM and the stack checks every guest frame first. Every policy drops frames for loopback, multicast, broadcast, `0.0.0.0/8` (which reaches the host's loopback on macOS) and the host's own interface addresses, re-read every 5 s: the gateway dials from the host, so a connection to one of them would go over loopback, past the host's firewall. `public` also drops those for:
 
