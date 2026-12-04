@@ -93,8 +93,8 @@ Machbox checks these and never installs them; each has a button to start on it:
 | Rosetta 2 | `rosetta` | `softwareupdate --install-rosetta`, which asks for your password |
 | Computer name | — | `scutil --set` renames the computer, which asks for your password |
 
-The host has the agent check the guest every few seconds while the window is open,
-and records what was in place when the window closed.
+machbox records what is in place when the window closes, as the baseline's
+[features](./architecture.md#baselines).
 
 Computer name renames "<user>'s Virtual Machine" to "<user>'s MacBook Pro" (the Mac
 with the guest's chip). It is only the name: the guest's tools still report a VM.
