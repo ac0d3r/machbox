@@ -7,38 +7,65 @@ machbox runs macOS guests on Apple's `Virtualization.framework`. The core does f
 - **Guest agent**: an HTTP API inside the guest, reached over virtio-vsock, that runs host-issued tasks.
 - **Guest network**: none by default (a workflow may set its own); `--network gateway` goes through a host gateway that enforces an egress policy (`--egress`) and with `--pcap` saves every frame.
 
+One run, from baseline to job directory. The guest boots from a clone and sees host files only through the read-only share; the host pulls results out of the workdir. Dashed arrows are reads.
+
 ```mermaid
 flowchart LR
-    subgraph Host["Host (~/.machbox)"]
-        CLI["machbox CLI"]
-        GuestDMG["data/guest-SHA.dmg<br>(extracted on demand)"]
-        Baseline["vms/UUID/<br>baseline bundle + baseline.json"]
-        subgraph Run["runs/run-*/ (disposable)"]
-            Snap["vm/<br>APFS snapshot"]
-            Share["share/<br>read-only share"]
+    subgraph Host["Host · trusted"]
+        direction TB
+        CLI["machbox run<br>job runner"]
+        subgraph Store["~/.machbox"]
+            Plugin["plugins/ · file inputs"]
+            Baseline["vms/UUID/<br>baseline, never modified"]
+            subgraph RunDir["runs/run-*/ · removed after the run"]
+                Snap["vm/<br>APFS clone"]
+                Share["share/<br>plugin/ · inputs/"]
+            end
+            Job["jobs/ID/<br>job.json · logs · outputs · network.pcap"]
         end
-        Gateway["network gateway<br>(--network gateway)"]
+        GW["gateway<br>egress policy · DNS · pcap"]
+        Proxy["AI proxy<br>adds the key"]
     end
 
-    subgraph Guest["Guest VM (macOS, auto-login)"]
-        Agent["machbox-guest<br>HTTP over vsock :12345"]
-        Proc["task processes"]
-        Mount["/tmp/machbox-share<br>virtiofs mount"]
+    subgraph Guest["Guest VM · hostile once a sample runs"]
+        Agent["machbox-guest, root<br>vsock port 12345"]
+        Task["steps · attach sessions"]
+        Mount["/tmp/machbox-share<br>read-only"]
+        Work["/tmp/machbox-work<br>writable"]
     end
 
-    CLI --> Baseline
-    CLI -->|import / vm setup| GuestDMG
-    GuestDMG -.->|read-only disk| Guest
+    Net(("Internet / LAN"))
+    Up(("AI upstream"))
+
     Baseline -->|clonefile| Snap
-    Snap -->|boot| Guest
-    Share -->|virtiofs tag 'machbox'| Mount
-    CLI <-->|HTTP/1.1 over vsock| Agent
-    Guest <-->|virtio-net over socketpair| Gateway
-    Agent -->|exec| Proc
-    Proc --> Mount
+    Plugin -->|clone| Share
+    Snap -->|boot disk| Guest
+    Share -->|virtiofs| Mount
+    CLI -->|HTTP and tty over vsock| Agent
+    Agent -->|exec / pty| Task
+    Mount -.->|read| Task
+    Task -->|write| Work
+    Work -.->|host pulls with GET /v1/files| CLI
+    CLI --> Job
+    Guest <-->|virtio-net, network gateway only| GW
+    GW -->|egress none / public / all| Net
+    GW --> Proxy -->|key from host env| Up
+    GW -->|pcap| Job
 ```
 
+The network part applies to `--network gateway` only. With `none` (the default) the guest has no network device; with `nat` it goes through vz NAT, with no policy or capture (see [Network](#network)).
+
 ## Baselines
+
+A baseline is made once and then only cloned. `vm import` runs setup right after cloning; `vm setup` runs it again later:
+
+```mermaid
+flowchart LR
+    VB[".vbvm<br>VirtualBuddy"] -->|vm import: clone boot files| B["vms/UUID/"]
+    B -->|setup: GUI boot, guest.dmg, nat| S["Machbox Setup<br>installs agent, auto-login"]
+    S -->|ready check passes| R["baseline.json<br>OS + features"]
+    R -->|each run: CoW snapshot| Run["disposable run"]
+```
 
 `machbox vm import <path.vbvm> <name>` reads the VirtualBuddy bundle once (`.vbdata/Config.plist`), then APFS-clones only the files machbox boots from into `~/.machbox/vms/<uuid>/`:
 
