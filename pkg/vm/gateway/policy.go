@@ -62,7 +62,7 @@ var (
 type policy struct {
 	gateway netip.Addr
 	egress  Egress
-	// proxy opens the gateway's port 80.
+	// proxy opens the gateway's port 80, where the proxies are served.
 	proxy bool
 	// interfaceAddrs lists the host's addresses; net.InterfaceAddrs if nil.
 	interfaceAddrs func() ([]net.Addr, error)
@@ -97,7 +97,7 @@ func (p *policy) allowIPv4(pkt []byte) (bool, netip.Addr) {
 		return p.egress != EgressNone && !p.blocked(dst), dst
 	}
 
-	// Only the gateway's own DHCP, DNS and AI proxy: anything else for
+	// Only the gateway's own DHCP, DNS and proxies: anything else for
 	// these addresses would be dialed on the host's network.
 	ihl := int(pkt[0]&0x0f) * 4
 	firstFragment := binary.BigEndian.Uint16(pkt[6:8])&0x1fff == 0

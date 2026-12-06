@@ -34,13 +34,14 @@ it before changing runs, the guest agent, the network or the plugin contract.
   before the network stack, which would dial anything; the host itself
   (loopback and its own addresses) is never reachable, under any policy. With
   no egress, DNS must not reach the host's resolver. A new service on the
-  gateway must be opened explicitly, for that service only.
-- **Secrets stay on the host.** The AI proxy puts the key in on the host and
-  connects only to the configured upstream; never log keys or query strings.
+  gateway must be opened explicitly, for that service only. Proxies dial
+  public addresses only, unless the user passes `--allow-local-proxy`.
+- **Secrets stay on the host.** A proxy puts the key in on the host and
+  connects only to its configured upstream; never log keys or query strings.
 - **Plugins are code the user chose to run in a guest, not on the host.** A
-  manifest can choose what the guest reaches and which host variable the proxy
-  uses; it must never get to run anything on the host or write outside the
-  job and plugin directories.
+  manifest can choose what the guest reaches and which host variables the
+  proxies use; it must never get to run anything on the host or write outside
+  the job and plugin directories.
 
 ## Compatibility
 

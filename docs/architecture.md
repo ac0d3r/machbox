@@ -34,7 +34,7 @@ flowchart LR
     Job <-->|HTTP and tty over vsock| Agent
     Agent --> Task
     Guest <-->|frames| GW
-    GW -->|egress policy, AI proxy| Net
+    GW -->|egress policy, proxies| Net
 ```
 
 ## Baselines
@@ -255,7 +255,7 @@ flowchart LR
     subgraph GW["gateway, on the host"]
         Relay["relay<br>checks every guest frame"]
         subgraph Stack["gvisor-tap-vsock stack"]
-            Svc["192.168.127.1<br>DHCP · DNS · AI proxy port 80"]
+            Svc["192.168.127.1<br>DHCP · DNS · proxies port 80"]
             Fwd["forwarders<br>dial from the host"]
         end
     end
@@ -282,37 +282,55 @@ The gateway (`pkg/vm/gateway`) attaches the guest to a gvisor-tap-vsock stack ov
 
 With `all`, the LAN is reachable only if the app machbox runs in (Terminal, an IDE…) has macOS's Local Network permission; otherwise the guest's connections to it are refused.
 
-On the gateway itself (192.168.127.1), under every policy, the guest reaches only DHCP, DNS and the [AI proxy](#ai-proxy), if any. DNS answers `machbox.internal` itself when there is a proxy; with `none` it answers no other name, so no query reaches the host's resolver (a way out, by DNS tunnelling); otherwise the host's resolver answers, so with `public` internal names resolve but their addresses stay unreachable. IPv6 is not routed. Refused frames are dropped silently, so a refused connection times out in the guest rather than failing fast; each refused unicast destination is logged once (up to 64); multicast and broadcast, routine OS chatter, are dropped without a log.
+On the gateway itself (192.168.127.1), under every policy, the guest reaches only DHCP, DNS and the [proxies](#proxies), if any. DNS answers the proxies' names itself; with `none` it answers no other name, so no query reaches the host's resolver (a way out, by DNS tunnelling); otherwise the host's resolver answers, so with `public` internal names resolve but their addresses stay unreachable. IPv6 is not routed. Refused frames are dropped silently, so a refused connection times out in the guest rather than failing fast; each refused unicast destination is logged once (up to 64); multicast and broadcast, routine OS chatter, are dropped without a log.
 
 With `--pcap`, every frame, refused ones included, goes to `network.pcap` in the job directory, written by the host, never pulled from the guest.
 
 `testdata/plugins/demo`'s `network` and `ai` workflows check a real guest: their `probe` step records what each URL returned (`probe.jsonl`).
 
-### AI proxy
+### Proxies
 
-A workflow with `ai_proxy` lets the guest's AI agents (Claude Code, Codex, Gemini CLI…) use an API key that stays on the host:
+A workflow's `proxies` let the guest use API keys that stay on the host, for AI agents (Claude Code, Codex, Gemini CLI…) or any other HTTP API:
 
 ```yaml
 workflows:
   explore:
-    network: gateway        # egress none: the guest reaches only the proxy
-    ai_proxy:
-      upstream: https://api.anthropic.com   # base URL; the request's path is appended
-      key_env: ANTHROPIC_API_KEY            # host environment variable, read when the run starts
+    network: gateway        # egress none: the guest reaches only the proxies
+    proxies:
+      - host: machbox.internal                # the name the guest uses
+        upstream: https://api.anthropic.com   # base URL; the request's path is appended
+        auth: { type: anthropic, env: ANTHROPIC_API_KEY }
+      - host: vt.machbox.internal
+        upstream: https://www.virustotal.com/api/v3
+        auth: { header: x-apikey, env: VT_API_KEY }
     steps:
       - id: claude
         attach: [claude]
 ```
 
-The gateway's DNS then answers `machbox.internal` with the gateway's address, where port 80 serves plain HTTP (`pkg/vm/gateway.Proxy`). Each request goes to `upstream` plus its path and query, from the host (`HTTPS_PROXY` applies), with the guest's credential replaced by the key in the same place, so every client keeps its provider's scheme: `Authorization: Bearer`, `x-api-key` (Anthropic), `x-goog-api-key` or a `key` query parameter (Gemini); a request with none gets `Authorization: Bearer`. The guest holds only a placeholder, so the key is neither in the guest nor in `network.pcap`. Responses are flushed as they arrive, so SSE streams.
+The gateway's DNS answers each `host` with its own address, where port 80 serves plain HTTP (`pkg/vm/gateway.Proxy`) and routes by the `Host` header; other names get 404. A request goes to its proxy's `upstream` plus its path and query, from the host (`HTTPS_PROXY` applies), with `auth` applied; responses stream (SSE).
 
-- `ai_proxy` needs `network: gateway` (and `--network gateway`, if given), with any egress.
-- `key_env` names a variable, never holds the key, and must be set when the run starts. With it, `upstream` must be `https` unless on the host's loopback (`localhost`, `127.0.0.1`, `[::1]`). Without it, the guest's credentials pass unchanged.
-- The proxy connects only to `upstream`, wherever it is, regardless of the egress policy: the host's loopback (e.g. a model server at `http://127.0.0.1:11434`) and the LAN included. The guest chooses the path, never the host, and redirects are passed back, not followed.
+`auth` puts the key, read from the host variable `env` when the run starts, in place of whatever the guest sent there:
+
+| `auth` | the request gets |
+|---|---|
+| `type: openai` | `Authorization: Bearer <key>` |
+| `type: anthropic` | `x-api-key: <key>` |
+| `type: gemini` | `x-goog-api-key: <key>` |
+| `header: <name>`, `prefix` optional | `<name>: <prefix><key>` |
+| `query: <name>` | `<name>=<key>` in the query |
+
+The presets first drop any `Authorization`, `x-api-key`, `x-goog-api-key` or `key` query parameter the guest sent, so a client may use any of its provider's schemes. Without `auth`, the guest's credentials pass unchanged.
+
+- `proxies` need `network: gateway` (and `--network gateway`, if given), with any egress. `host` is `machbox.internal` or `<name>.machbox.internal`, in lower case, one proxy each.
+- With `auth`, `upstream` must be `https` unless on the host's loopback.
+- The key is never in the guest, nor in `network.pcap`: where a response header echoes it (a redirect's `Location` with a `query` key, say), in any encoding, the guest gets `machbox` instead. Bodies pass as they are. Logs show the path, never the query.
+- A proxy dials only its `upstream`, and only public addresses, whatever the egress: what egress `public` refuses, it refuses on every address it dials, so names resolving there too. `machbox run --allow-local-proxy` lifts this, e.g. for a model server at `http://127.0.0.1:11434`. Through the host's `HTTPS_PROXY`, the host resolves and checks the name first, refusing one it cannot resolve; the proxy resolves it again, so DNS rebinding can get past.
+- The guest chooses the method, path and body, so it can make any request the key allows. Redirects are passed back, not followed.
 - Only API keys work: subscription logins (Claude Pro/Max, ChatGPT, Google sign-in) are OAuth flows tied to the provider's own endpoints.
-- A plugin's `ai_proxy` decides which host variable goes where, and which host service the guest reaches: check it in a plugin you did not write.
+- A plugin's `proxies` decide which host variables go where: check them in a plugin you did not write, and before passing `--allow-local-proxy`.
 
-machbox does not configure the guest's agents: point them at `http://machbox.internal` in the baseline ([Environment Setup](./environment-setup.md#ai-agents)), or in the plugin, with a step's `env`, attach steps included.
+machbox does not configure the guest's clients: point them at the `host` in the baseline ([Environment Setup](./environment-setup.md#ai-agents)) or with a step's `env`.
 
 
 ## Packages
@@ -330,6 +348,6 @@ machbox does not configure the guest's agents: point them at `http://machbox.int
 | `internal/logger` | logrus setup for `--log-level`, `--log-json` |
 | `pkg/vm` | VM instance: start/stop, state, GUI, vsock connect |
 | `pkg/vm/config` | baseline bundle format, VirtualBuddy import, snapshot, `Virtualization.framework` configuration |
-| `pkg/vm/gateway` | `--network gateway`: gvisor-tap-vsock stack, egress policy, DNS, pcap capture, AI proxy |
+| `pkg/vm/gateway` | `--network gateway`: gvisor-tap-vsock stack, egress policy, DNS, pcap capture, proxies |
 | `pkg/vsock` | guest-side AF_VSOCK listener |
 | `guest-agent` | `machbox-guest` daemon and its `check`, `app/` Machbox Setup and its `install.sh` |

@@ -346,47 +346,109 @@ func TestWorkflowNetwork(t *testing.T) {
 	}
 }
 
-func TestWorkflowAIProxy(t *testing.T) {
-	manifest := func(network, proxy string) string {
+func TestWorkflowProxies(t *testing.T) {
+	manifest := func(network string, proxies ...string) string {
 		return "manifest_version: 1\nname: p\nworkflows:\n  w:\n    network: " + network +
-			"\n    ai_proxy: " + proxy + "\n    steps: [{id: a, run: [x]}]\n"
+			"\n    proxies: [" + strings.Join(proxies, ", ") + "]\n    steps: [{id: a, run: [x]}]\n"
 	}
-	p, err := Parse([]byte(manifest("gateway", "{upstream: 'https://api.anthropic.com', key_env: ANTHROPIC_API_KEY}")))
+	p, err := Parse([]byte(manifest("gateway",
+		"{host: machbox.internal, upstream: 'https://api.anthropic.com', auth: {type: anthropic, env: ANTHROPIC_API_KEY}}",
+		"{host: gh.machbox.internal, upstream: 'https://api.github.com', auth: {header: Authorization, prefix: 'token ', env: GH_TOKEN}}",
+	)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := *p.Workflows["w"].AIProxy, (AIProxy{Upstream: "https://api.anthropic.com", KeyEnv: "ANTHROPIC_API_KEY"}); got != want {
-		t.Errorf("ai_proxy = %+v, want %+v", got, want)
+	pxs := p.Workflows["w"].Proxies
+	if len(pxs) != 2 || pxs[0].Host != "machbox.internal" || *pxs[0].Auth != (Auth{Type: gateway.AuthAnthropic, Env: "ANTHROPIC_API_KEY"}) ||
+		pxs[1].Host != "gh.machbox.internal" || *pxs[1].Auth != (Auth{Header: "Authorization", Prefix: "token ", Env: "GH_TOKEN"}) {
+		t.Errorf("proxies = %+v %+v", pxs[0], pxs[1])
 	}
+
+	px := func(host, rest string) string { return "{host: " + host + ", " + rest + "}" }
 	for _, ok := range []string{
-		"{upstream: 'https://openrouter.ai/api'}",
-		"{upstream: 'http://llm.example.com/v1'}", // no key: plain http allowed
-		"{upstream: 'http://127.0.0.1:4000', key_env: K}",
-		"{upstream: 'http://localhost:4000', key_env: K}",
-		"{upstream: 'http://[::1]:4000', key_env: K}",
+		px("machbox.internal", "upstream: 'https://openrouter.ai/api'"),
+		px("a-1.machbox.internal", "upstream: 'http://llm.example.com/v1'"), // no key: plain http allowed
+		px("machbox.internal", "upstream: 'http://127.0.0.1:4000', auth: {type: openai, env: K}"),
+		px("machbox.internal", "upstream: 'http://localhost:4000', auth: {type: gemini, env: K}"),
+		px("machbox.internal", "upstream: 'http://[::1]:4000', auth: {header: x-apikey, env: K}"),
+		px("machbox.internal", "upstream: 'https://api.example.com', auth: {query: api_key, env: K}"),
 	} {
 		if _, err := Parse([]byte(manifest("gateway", ok))); err != nil {
-			t.Errorf("ai_proxy %s: %v", ok, err)
+			t.Errorf("%s: %v", ok, err)
 		}
 	}
+	https := "upstream: 'https://api.example.com'"
 	for name, m := range map[string]string{
-		"no network":    manifest("none", "{upstream: 'https://api.openai.com'}"),
-		"nat":           manifest("nat", "{upstream: 'https://api.openai.com'}"),
-		"no upstream":   manifest("gateway", "{key_env: K}"),
-		"relative":      manifest("gateway", "{upstream: 'api.openai.com'}"),
-		"ftp":           manifest("gateway", "{upstream: 'ftp://api.openai.com'}"),
-		"userinfo":      manifest("gateway", "{upstream: 'https://u:p@api.openai.com'}"),
-		"query":         manifest("gateway", "{upstream: 'https://api.openai.com/?key=x'}"),
-		"http with key": manifest("gateway", "{upstream: 'http://api.openai.com', key_env: K}"),
-		"lan with key":  manifest("gateway", "{upstream: 'http://192.168.1.10:4000', key_env: K}"),
-		"key not env":   manifest("gateway", "{upstream: 'https://api.openai.com', key_env: sk-proj-abc}"),
-		"unknown field": manifest("gateway", "{upstream: 'https://api.openai.com', key: K}"),
+		"no network":     manifest("none", px("machbox.internal", https)),
+		"nat":            manifest("nat", px("machbox.internal", https)),
+		"empty":          manifest("gateway", "null"),
+		"no host":        manifest("gateway", "{"+https+"}"),
+		"other domain":   manifest("gateway", px("api.example.com", https)),
+		"suffix":         manifest("gateway", px("evilmachbox.internal", https)),
+		"two labels":     manifest("gateway", px("a.b.machbox.internal", https)),
+		"upper case":     manifest("gateway", px("VT.machbox.internal", https)),
+		"trailing dot":   manifest("gateway", px("machbox.internal.", https)),
+		"duplicate host": manifest("gateway", px("vt.machbox.internal", https), px("vt.machbox.internal", https)),
+		"no upstream":    manifest("gateway", px("machbox.internal", "auth: {type: openai, env: K}")),
+		"relative":       manifest("gateway", px("machbox.internal", "upstream: 'api.openai.com'")),
+		"ftp":            manifest("gateway", px("machbox.internal", "upstream: 'ftp://api.openai.com'")),
+		"userinfo":       manifest("gateway", px("machbox.internal", "upstream: 'https://u:p@api.openai.com'")),
+		"query":          manifest("gateway", px("machbox.internal", "upstream: 'https://api.openai.com/?key=x'")),
+		"http with key":  manifest("gateway", px("machbox.internal", "upstream: 'http://api.openai.com', auth: {type: openai, env: K}")),
+		"lan with key":   manifest("gateway", px("machbox.internal", "upstream: 'http://192.168.1.10:4000', auth: {type: openai, env: K}")),
+		"key not env":    manifest("gateway", px("machbox.internal", https+", auth: {type: openai, env: sk-proj-abc}")),
+		"no env":         manifest("gateway", px("machbox.internal", https+", auth: {type: openai}")),
+		"no placement":   manifest("gateway", px("machbox.internal", https+", auth: {env: K}")),
+		"two placements": manifest("gateway", px("machbox.internal", https+", auth: {type: openai, header: X-Key, env: K}")),
+		"unknown type":   manifest("gateway", px("machbox.internal", https+", auth: {type: azure, env: K}")),
+		"prefix alone":   manifest("gateway", px("machbox.internal", https+", auth: {type: openai, prefix: 'x ', env: K}")),
+		"bad header":     manifest("gateway", px("machbox.internal", https+", auth: {header: 'X Key', env: K}")),
+		"host header":    manifest("gateway", px("machbox.internal", https+", auth: {header: host, env: K}")),
+		"prefix crlf":    manifest("gateway", px("machbox.internal", https+", auth: {header: X-Key, prefix: \"a\\r\\nB: \", env: K}")),
+		"bad query":      manifest("gateway", px("machbox.internal", https+", auth: {query: 'a&b', env: K}")),
+		"unknown field":  manifest("gateway", px("machbox.internal", https+", key: K")),
+		"ai_proxy": "manifest_version: 1\nname: p\nworkflows:\n  w:\n    network: gateway\n" +
+			"    ai_proxy: {upstream: 'https://api.openai.com'}\n    steps: [{id: a, run: [x]}]\n",
 	} {
 		_, err := Parse([]byte(m))
 		if err == nil {
 			t.Errorf("%s: parsed without error", name)
 		} else if strings.Contains(err.Error(), "sk-proj") {
 			t.Errorf("%s: error repeats the key: %v", name, err)
+		}
+	}
+}
+
+func TestProxyGateway(t *testing.T) {
+	t.Setenv("MACHBOX_TEST_KEY", "real")
+	t.Setenv("MACHBOX_TEST_CTL", "a\nb")
+	u := "https://api.example.com/v1"
+	for _, tt := range []struct {
+		auth *Auth
+		want gateway.Auth
+	}{
+		{nil, gateway.Auth{}},
+		{&Auth{Header: "X-Key", Prefix: "k ", Env: "MACHBOX_TEST_KEY"}, gateway.Auth{Key: "real", Header: "X-Key", Prefix: "k "}},
+		{&Auth{Query: "apikey", Env: "MACHBOX_TEST_KEY"}, gateway.Auth{Key: "real", Query: "apikey"}},
+	} {
+		px, err := (&Proxy{Host: "vt.machbox.internal", Upstream: u, Auth: tt.auth}).Gateway()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if px.Host != "vt.machbox.internal" || px.Upstream.String() != u || px.Auth != tt.want {
+			t.Errorf("%+v: %+v", tt.auth, px)
+		}
+	}
+	preset, _ := gateway.PresetAuth(gateway.AuthAnthropic, "real")
+	if px, err := (&Proxy{Host: "machbox.internal", Upstream: u, Auth: &Auth{Type: gateway.AuthAnthropic, Env: "MACHBOX_TEST_KEY"}}).Gateway(); err != nil || px.Auth != preset {
+		t.Errorf("anthropic: %+v, %v", px, err)
+	}
+	for _, env := range []string{"MACHBOX_TEST_UNSET", "MACHBOX_TEST_CTL"} {
+		_, err := (&Proxy{Host: "machbox.internal", Upstream: u, Auth: &Auth{Type: gateway.AuthOpenAI, Env: env}}).Gateway()
+		if err == nil {
+			t.Errorf("%s: no error", env)
+		} else if strings.Contains(err.Error(), "a\nb") {
+			t.Errorf("%s: error shows the key: %v", env, err)
 		}
 	}
 }

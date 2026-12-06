@@ -22,6 +22,59 @@
     }
   },
   "definitions": {
+    "proxy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "upstream"],
+      "properties": {
+        "host": {
+          "description": "The name the guest uses: machbox.internal or <name>.machbox.internal, in lower case; one proxy per host.",
+          "type": "string",
+          "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)?machbox\\.internal$"
+        },
+        "upstream": {
+          "description": "The API's base URL, e.g. https://api.anthropic.com, or http://127.0.0.1:11434 for a server on the host (the host and its networks need machbox run --allow-local-proxy); a request's path is appended to its path. https with auth, unless on the host's loopback.",
+          "type": "string",
+          "pattern": "^https?://"
+        },
+        "auth": {
+          "description": "Where the host puts the key, in place of the guest's own: a preset type, a header or a query parameter. Omitted: the guest's own credentials are forwarded.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["env"],
+          "properties": {
+            "type": {
+              "description": "openai: Authorization: Bearer <key>; anthropic: x-api-key; gemini: x-goog-api-key. Each first drops every one of those, and a key query parameter, that the guest sent.",
+              "enum": ["openai", "anthropic", "gemini"]
+            },
+            "header": {
+              "description": "Header set to prefix + key.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+            },
+            "prefix": {
+              "description": "With header: put before the key, e.g. \"token \".",
+              "type": "string"
+            },
+            "query": {
+              "description": "Query parameter set to the key.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._~-]+$"
+            },
+            "env": {
+              "description": "Name of the host environment variable holding the key, read when the run starts.",
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            }
+          },
+          "oneOf": [
+            { "required": ["type"], "not": { "anyOf": [{ "required": ["header"] }, { "required": ["query"] }, { "required": ["prefix"] }] } },
+            { "required": ["header"], "not": { "anyOf": [{ "required": ["type"] }, { "required": ["query"] }] } },
+            { "required": ["query"], "not": { "anyOf": [{ "required": ["type"] }, { "required": ["header"] }, { "required": ["prefix"] }] } }
+          ]
+        }
+      }
+    },
     "requires": {
       "description": "Guest requirements; checked against the baseline before boot and the live guest after. A workflow's add to the plugin's: both macos constraints apply, its sip wins, features add up.",
       "type": "object",
@@ -66,27 +119,14 @@
           "default": "none"
         },
         "egress": {
-          "description": "With network gateway only: what the guest reaches. none: only the gateway's DHCP, DNS (answering only its own names) and ai_proxy; public: public addresses; all: whatever the host can, but the host itself.",
+          "description": "With network gateway only: what the guest reaches. none: only the gateway's DHCP, DNS (answering only its own names) and proxies; public: public addresses; all: whatever the host can, but the host itself.",
           "enum": ["none", "public", "all"],
           "default": "none"
         },
-        "ai_proxy": {
-          "description": "HTTP proxy served to the guest at http://machbox.internal (needs network gateway, with any egress): the guest's AI agents reach upstream through the host, which adds the API key, so the guest never holds it.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["upstream"],
-          "properties": {
-            "upstream": {
-              "description": "The provider's base URL, e.g. https://api.anthropic.com, or http://127.0.0.1:11434 for a model server on the host; a request's path is appended to its path. https when key_env is set, unless on the host's loopback.",
-              "type": "string",
-              "pattern": "^https?://"
-            },
-            "key_env": {
-              "description": "Name of the host environment variable holding the API key, read when the run starts. Omitted: the guest's own credentials are forwarded.",
-              "type": "string",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-            }
-          }
+        "proxies": {
+          "description": "HTTP proxies served to the guest on the gateway's port 80, each at http://<host> (needs network gateway, with any egress): the guest reaches an API's upstream through the host, which adds the key, so the guest never holds it.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/proxy" }
         },
         "env": { "$ref": "#/definitions/env" },
         "steps": {

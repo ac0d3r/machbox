@@ -37,7 +37,8 @@ func (u *upstream) LookupSRV(_ context.Context, _, _, n string) (string, []*net.
 func (u *upstream) LookupTXT(_ context.Context, n string) ([]string, error) { return nil, u.ask(n) }
 
 func TestDNSZones(t *testing.T) {
-	proxy := &Proxy{Upstream: &url.URL{Scheme: "https", Host: "api.example.com"}}
+	up := &url.URL{Scheme: "https", Host: "api.example.com"}
+	proxy := []*Proxy{{Host: ProxyDomain, Upstream: up}, {Host: "vt." + ProxyDomain, Upstream: up}}
 	tests := []struct {
 		name     string
 		opts     Options
@@ -46,15 +47,17 @@ func TestDNSZones(t *testing.T) {
 		answer   string // the A record, if any
 		upstream bool   // asked the host
 	}{
-		{"none: proxy name", Options{Egress: EgressNone, Proxy: proxy}, mdns.TypeA, "machbox.internal.", gatewayIP, false},
-		{"none: other name", Options{Egress: EgressNone, Proxy: proxy}, mdns.TypeA, "example.com.", "", false},
-		{"none: other internal", Options{Egress: EgressNone, Proxy: proxy}, mdns.TypeA, "db.internal.", "", false},
+		{"none: proxy name", Options{Egress: EgressNone, Proxies: proxy}, mdns.TypeA, "machbox.internal.", gatewayIP, false},
+		{"none: named proxy", Options{Egress: EgressNone, Proxies: proxy}, mdns.TypeA, "vt.machbox.internal.", gatewayIP, false},
+		{"none: other proxy name", Options{Egress: EgressNone, Proxies: proxy}, mdns.TypeA, "gh.machbox.internal.", "", false},
+		{"none: other name", Options{Egress: EgressNone, Proxies: proxy}, mdns.TypeA, "example.com.", "", false},
+		{"none: other internal", Options{Egress: EgressNone, Proxies: proxy}, mdns.TypeA, "db.internal.", "", false},
 		{"none: txt", Options{Egress: EgressNone}, mdns.TypeTXT, "c2.example.com.", "", false},
 		{"none: aaaa", Options{Egress: EgressNone}, mdns.TypeAAAA, "c2.example.com.", "", false},
 		{"public: a", Options{Egress: EgressPublic}, mdns.TypeA, "example.com.", "", true},
-		{"all: proxy name", Options{Egress: EgressAll, Proxy: proxy}, mdns.TypeA, "machbox.internal.", gatewayIP, false},
-		{"all: other internal", Options{Egress: EgressAll, Proxy: proxy}, mdns.TypeA, "db.internal.", "", false},
-		{"all: other name", Options{Egress: EgressAll, Proxy: proxy}, mdns.TypeA, "example.com.", "", true},
+		{"all: proxy name", Options{Egress: EgressAll, Proxies: proxy}, mdns.TypeA, "machbox.internal.", gatewayIP, false},
+		{"all: other internal", Options{Egress: EgressAll, Proxies: proxy}, mdns.TypeA, "db.internal.", "", false},
+		{"all: other name", Options{Egress: EgressAll, Proxies: proxy}, mdns.TypeA, "example.com.", "", true},
 	}
 	for _, tt := range tests {
 		pc, err := net.ListenPacket("udp", "127.0.0.1:0")

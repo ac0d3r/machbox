@@ -1,6 +1,6 @@
 // Package gateway runs a user-mode network (gvisor-tap-vsock) on the host for
 // a VM attached through a file-handle network device. The guest gets DHCP,
-// DNS, an optional AI proxy, and what its egress policy allows.
+// DNS, optional HTTP proxies, and what its egress policy allows.
 package gateway
 
 import (
@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"strings"
 	"sync"
 	"syscall"
 
@@ -61,13 +60,14 @@ type Options struct {
 	Capture string
 	// Egress is what the guest reaches beyond the gateway; "" is EgressNone.
 	Egress Egress
-	// Proxy, if not nil, is served at http://ProxyHost.
-	Proxy *Proxy
+	// Proxies are served on the gateway's port 80, each at http://Host.
+	Proxies []*Proxy
 }
 
 // Start creates the gateway.
-func Start(opts Options) (g *Gateway, err error) {
-	g = &Gateway{}
+func Start(opts Options) (_ *Gateway, err error) {
+	// Not the named result, which an error return sets to nil.
+	g := &Gateway{}
 	defer func() {
 		if err != nil {
 			_ = g.Close()
@@ -113,13 +113,13 @@ func Start(opts Options) (g *Gateway, err error) {
 		return nil, err
 	}
 
-	p := &policy{gateway: netip.MustParseAddr(gatewayIP), egress: opts.Egress, proxy: opts.Proxy != nil}
-	if opts.Proxy != nil {
+	p := &policy{gateway: netip.MustParseAddr(gatewayIP), egress: opts.Egress, proxy: len(opts.Proxies) > 0}
+	if len(opts.Proxies) > 0 {
 		l, err := g.vn.Listen("tcp", net.JoinHostPort(gatewayIP, "80"))
 		if err != nil {
-			return nil, fmt.Errorf("listen for the ai proxy: %w", err)
+			return nil, fmt.Errorf("listen for the proxies: %w", err)
 		}
-		g.proxy = serveProxy(l, opts.Proxy)
+		g.proxy = serveProxies(l, opts.Proxies)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	g.stopSwitch, g.switchDone = cancel, make(chan struct{})
@@ -146,14 +146,13 @@ func Start(opts Options) (g *Gateway, err error) {
 // answers the rest.
 func dnsZones(opts Options) []types.Zone {
 	var zones []types.Zone
-	if opts.Proxy != nil {
+	if len(opts.Proxies) > 0 {
 		// Other .internal names fail, not reach the host's resolver.
-		name, zone, _ := strings.Cut(ProxyHost, ".")
-		zones = append(zones, types.Zone{
-			Name:      zone + ".",
-			Records:   []types.Record{{Name: name, IP: net.ParseIP(gatewayIP)}},
-			Protected: true,
-		})
+		var records []types.Record
+		for _, px := range opts.Proxies {
+			records = append(records, types.Record{Name: px.dnsName(), IP: net.ParseIP(gatewayIP)})
+		}
+		zones = append(zones, types.Zone{Name: zone + ".", Records: records, Protected: true})
 	}
 	if opts.Egress == EgressNone {
 		// Matches every other name, without records: no query reaches the

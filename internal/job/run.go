@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -40,6 +39,9 @@ type Options struct {
 	// SkipAttach skips the workflow's attach steps (terminal sessions): the
 	// caller sets it when stdin or stdout is not a terminal.
 	SkipAttach bool
+	// AllowLocalProxy lets the workflow's proxies reach the host and its
+	// networks (gateway.Proxy.AllowLocal).
+	AllowLocalProxy bool
 }
 
 // Run executes workflow wf with inputs in a fresh run of a baseline. The
@@ -48,12 +50,12 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 	if opts.Capture && !opts.Boot.Network.Gateway() {
 		return nil, fmt.Errorf("--pcap needs --network %s", config.NetworkGateway)
 	}
-	if wf.AIProxy != nil {
-		px, err := aiProxy(wf, opts.Boot.Network)
+	if len(wf.Proxies) > 0 {
+		pxs, err := proxies(wf, opts.Boot.Network, opts.AllowLocalProxy)
 		if err != nil {
 			return nil, err
 		}
-		opts.Boot.Proxy = px
+		opts.Boot.Proxies = pxs
 	}
 	baseline, err := pickBaseline(opts.Baseline, wf.Requires)
 	if err != nil {
@@ -115,25 +117,37 @@ func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
 	})
 }
 
-// aiProxy reads the key from the host environment.
-func aiProxy(wf *plugin.Workflow, network config.Network) (*gateway.Proxy, error) {
+// proxies builds the workflow's proxies, reading their keys from the host
+// environment. Without allowLocal, an upstream on the host or its networks
+// fails the run here when given by address, or its requests when its name
+// resolves there.
+func proxies(wf *plugin.Workflow, network config.Network, allowLocal bool) ([]*gateway.Proxy, error) {
 	if !network.Gateway() {
-		return nil, fmt.Errorf("workflow %s uses ai_proxy, which needs --network %s", wf.Name, config.NetworkGateway)
+		return nil, fmt.Errorf("workflow %s has proxies, which need --network %s", wf.Name, config.NetworkGateway)
 	}
-	upstream, err := wf.AIProxy.URL()
-	if err != nil {
-		return nil, fmt.Errorf("ai_proxy upstream: %w", err)
-	}
-	px := &gateway.Proxy{Upstream: upstream}
-	with := ""
-	if name := wf.AIProxy.KeyEnv; name != "" {
-		if px.Key = os.Getenv(name); px.Key == "" {
-			return nil, fmt.Errorf("workflow %s's ai_proxy reads its API key from $%s, which is not set", wf.Name, name)
+	var out []*gateway.Proxy
+	for _, p := range wf.Proxies {
+		px, err := p.Gateway()
+		if err != nil {
+			return nil, fmt.Errorf("workflow %s's proxy %s: %w", wf.Name, p.Host, err)
 		}
-		with = " with the key in $" + name
+		local := gateway.LocalUpstream(px.Upstream)
+		if local && !allowLocal {
+			return nil, fmt.Errorf("workflow %s's proxy %s forwards to %s, on the host or its network: "+
+				"run with --allow-local-proxy to let the guest reach it", wf.Name, p.Host, px.Upstream)
+		}
+		px.AllowLocal = allowLocal
+		with := ""
+		if p.Auth != nil {
+			with = " with the key in $" + p.Auth.Env
+		}
+		if local {
+			with += " (local, allowed by --allow-local-proxy)"
+		}
+		logrus.Infof("proxy: http://%s forwards to %s%s", px.Host, px.Upstream, with)
+		out = append(out, px)
 	}
-	logrus.Infof("ai proxy: http://%s forwards to %s%s", gateway.ProxyHost, upstream, with)
-	return px, nil
+	return out, nil
 }
 
 // waitSession waits until a user is logged in at the guest console with
