@@ -101,11 +101,11 @@ with the guest's chip). It is only the name: the guest's tools still report a VM
 
 ### AI Agents
 
-Workflows with `ai_proxy` ([how it works](./architecture.md#ai-proxy)) give the
-guest `http://machbox.internal`, which forwards to the workflow's provider and adds
-the API key on the host. Configure each agent you install as its own documentation
-says for a custom API endpoint: the base URL it would use for the provider, with
-`http://machbox.internal` as the host, and any placeholder API key (not a
+Workflows with `proxies` ([how they work](./architecture.md#proxies)) give the
+guest a name such as `http://machbox.internal`, which forwards to the workflow's
+provider and adds the API key on the host. Configure each agent you install as its
+own documentation says for a custom API endpoint: the base URL it would use for the
+provider, with the proxy's `host` as the host, and any placeholder API key (not a
 subscription login). For Claude Code, e.g. in `~/.zprofile` (attach sessions run a
 login shell):
 
@@ -116,7 +116,7 @@ export ANTHROPIC_API_KEY=machbox
 
 The name resolves only in those runs, not during setup. Run each agent once in the
 baseline to get past its first-run screens. On the host, export the variable
-`key_env` names before `machbox run`.
+each proxy's `auth.env` names before `machbox run`.
 
 ## Update the Agent or Change the Tools of a Baseline
 

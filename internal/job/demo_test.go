@@ -93,14 +93,15 @@ func TestDemoPluginNetworkManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wf := p.Workflows["network"]; wf.Network != "gateway" || wf.Egress != gateway.EgressPublic || wf.AIProxy != nil {
-		t.Errorf("network: %s egress %s, ai_proxy %v", wf.Network, wf.Egress, wf.AIProxy)
+	if wf := p.Workflows["network"]; wf.Network != "gateway" || wf.Egress != gateway.EgressPublic || wf.Proxies != nil {
+		t.Errorf("network: %s egress %s, proxies %v", wf.Network, wf.Egress, wf.Proxies)
 	}
-	for _, name := range []string{"ai", "ai-shell"} {
+	for name, n := range map[string]int{"ai": 2, "ai-shell": 1} {
 		wf := p.Workflows[name]
-		if wf.Network != "gateway" || wf.Egress != gateway.EgressNone ||
-			wf.AIProxy == nil || wf.AIProxy.KeyEnv != "ANTHROPIC_API_KEY" {
-			t.Errorf("%s: %s egress %s, ai_proxy %+v", name, wf.Network, wf.Egress, wf.AIProxy)
+		if wf.Network != "gateway" || wf.Egress != gateway.EgressNone || len(wf.Proxies) != n ||
+			wf.Proxies[0].Host != gateway.ProxyDomain || wf.Proxies[0].Auth == nil ||
+			wf.Proxies[0].Auth.Type != gateway.AuthAnthropic || wf.Proxies[0].Auth.Env != "ANTHROPIC_API_KEY" {
+			t.Errorf("%s: %s egress %s, proxies %+v", name, wf.Network, wf.Egress, wf.Proxies)
 		}
 	}
 	if wf := p.Workflows["ai-shell"]; len(wf.Steps) != 1 || !wf.Steps[0].Attach.Enabled || len(wf.Steps[0].Attach.Command) == 0 {
@@ -158,8 +159,9 @@ func TestDemoPluginProbe(t *testing.T) {
 		t.Errorf("network probe = %+v", rs)
 	}
 
-	rs = probe(t, "ai", "--proxy", up.URL+"/v1/models", "--public", "http://no-such-host.invalid/")
-	if len(rs) != 2 || rs[0].Status != http.StatusNoContent || rs[1].Status != 0 || rs[1].Curl != 6 {
+	rs = probe(t, "ai", "--proxy", up.URL+"/v1/models", "--named", up.URL+"/", "--public", "http://no-such-host.invalid/")
+	if len(rs) != 3 || rs[0].Status != http.StatusNoContent || rs[1].Status != http.StatusNoContent ||
+		rs[2].Status != 0 || rs[2].Curl != 6 {
 		t.Errorf("ai probe = %+v", rs)
 	}
 	mu.Lock()

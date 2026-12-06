@@ -62,9 +62,9 @@ type Workflow struct {
 	// Egress is the gateway's policy, gateway.EgressNone if omitted; other
 	// networks refuse one.
 	Egress gateway.Egress `yaml:"egress"`
-	// AIProxy, if set, is served at http://machbox.internal; it needs the
+	// Proxies are served to the guest, each at http://Host; they need the
 	// gateway network, with any egress.
-	AIProxy *AIProxy `yaml:"ai_proxy"`
+	Proxies []*Proxy `yaml:"proxies"`
 	// Env is set for every step; a step's own env overrides it.
 	Env   map[string]string `yaml:"env"`
 	Steps []*Step           `yaml:"steps"`
@@ -170,19 +170,41 @@ func (a *Attach) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// AIProxy forwards the guest's requests to an AI API, adding the key on
-// the host.
-type AIProxy struct {
+// Proxy forwards the guest's requests for http://Host to an HTTP API,
+// adding the key on the host.
+type Proxy struct {
+	// Host is the name the guest uses: gateway.ProxyDomain or a name in it.
+	Host string `yaml:"host"`
 	// Upstream is the base URL; request paths are appended.
 	Upstream string `yaml:"upstream"`
-	// KeyEnv names the host variable holding the key; empty passes the
-	// guest's own credentials.
-	KeyEnv string `yaml:"key_env"`
+	// Auth puts the key in; nil passes the guest's own credentials.
+	Auth *Auth `yaml:"auth"`
 }
 
-// URL parses and checks the upstream.
-func (ap *AIProxy) URL() (*url.URL, error) {
-	u, err := url.Parse(ap.Upstream)
+// Auth is where a proxy puts the key: a preset Type, a Header (after
+// Prefix) or a Query parameter.
+type Auth struct {
+	Type   gateway.AuthType `yaml:"type"`
+	Header string           `yaml:"header"`
+	Prefix string           `yaml:"prefix"`
+	Query  string           `yaml:"query"`
+	// Env names the host variable holding the key.
+	Env string `yaml:"env"`
+}
+
+var (
+	proxyHostRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)?` + regexp.QuoteMeta(gateway.ProxyDomain) + `$`)
+	// headerRe: an HTTP token, as header names are.
+	headerRe = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+	queryRe  = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+	// reservedHeaders frame or route the request: not for a key.
+	reservedHeaders = []string{"Host", "Content-Length", "Content-Type", "Transfer-Encoding", "Connection",
+		"Keep-Alive", "Proxy-Connection", "Proxy-Authorization", "Te", "Trailer", "Upgrade"}
+)
+
+// upstreamURL parses and checks the upstream.
+func (px *Proxy) upstreamURL() (*url.URL, error) {
+	u, err := url.Parse(px.Upstream)
 	if err != nil {
 		return nil, err
 	}
@@ -193,22 +215,99 @@ func (ap *AIProxy) URL() (*url.URL, error) {
 	return u, nil
 }
 
-func (ap *AIProxy) validate() error {
-	u, err := ap.URL()
+// Gateway returns the proxy the gateway serves, with the key read from
+// the host environment.
+func (px *Proxy) Gateway() (*gateway.Proxy, error) {
+	u, err := px.upstreamURL()
 	if err != nil {
-		return fmt.Errorf("upstream %q: %w", ap.Upstream, err)
+		return nil, fmt.Errorf("upstream: %w", err)
 	}
-	if ap.KeyEnv == "" {
+	out := &gateway.Proxy{Host: px.Host, Upstream: u}
+	a := px.Auth
+	if a == nil {
+		return out, nil
+	}
+	key := os.Getenv(a.Env)
+	if key == "" {
+		return nil, fmt.Errorf("its key is read from $%s, which is not set", a.Env)
+	}
+	// Not echoed: the key. net/http would refuse it in a header anyway.
+	if hasControl(key) {
+		return nil, fmt.Errorf("$%s holds control characters", a.Env)
+	}
+	if a.Type != "" {
+		var ok bool
+		if out.Auth, ok = gateway.PresetAuth(a.Type, key); !ok {
+			return nil, fmt.Errorf("unknown auth type %q", a.Type)
+		}
+	} else {
+		out.Auth = gateway.Auth{Key: key, Header: a.Header, Prefix: a.Prefix, Query: a.Query}
+	}
+	return out, nil
+}
+
+func (px *Proxy) validate() error {
+	if !proxyHostRe.MatchString(px.Host) {
+		return fmt.Errorf("host %q must be %s or a name in it, in lower case", px.Host, gateway.ProxyDomain)
+	}
+	u, err := px.upstreamURL()
+	if err != nil {
+		return fmt.Errorf("upstream %q: %w", px.Upstream, err)
+	}
+	if px.Auth == nil {
 		return nil
 	}
-	// Not echoed: it may be the key.
-	if !envKeyRe.MatchString(ap.KeyEnv) {
-		return fmt.Errorf("key_env must name the host environment variable holding the key (matching %s), not the key", envKeyRe)
+	if err := px.Auth.validate(); err != nil {
+		return fmt.Errorf("auth: %w", err)
 	}
 	if u.Scheme != "https" && !isLoopback(u.Hostname()) {
-		return errors.New("upstream must be https when key_env is set, unless it is on the host's loopback")
+		return errors.New("upstream must be https with auth, unless it is on the host's loopback")
 	}
 	return nil
+}
+
+func (a *Auth) validate() error {
+	// Not echoed: it may be the key.
+	if !envKeyRe.MatchString(a.Env) {
+		return fmt.Errorf("env must name the host environment variable holding the key (matching %s), not the key", envKeyRe)
+	}
+	set := 0
+	for _, s := range []string{string(a.Type), a.Header, a.Query} {
+		if s != "" {
+			set++
+		}
+	}
+	if set != 1 {
+		return errors.New("needs one of type, header or query")
+	}
+	if a.Prefix != "" && a.Header == "" {
+		return errors.New("prefix goes with header")
+	}
+	switch {
+	case a.Type != "":
+		if _, ok := gateway.PresetAuth(a.Type, ""); !ok {
+			return fmt.Errorf("unknown type %q (%s, %s, %s)", a.Type, gateway.AuthOpenAI, gateway.AuthAnthropic, gateway.AuthGemini)
+		}
+	case a.Header != "":
+		if !headerRe.MatchString(a.Header) {
+			return fmt.Errorf("header %q is not a header name", a.Header)
+		}
+		for _, h := range reservedHeaders {
+			if strings.EqualFold(a.Header, h) {
+				return fmt.Errorf("header %s cannot hold a key", h)
+			}
+		}
+		if hasControl(a.Prefix) {
+			return errors.New("prefix holds control characters")
+		}
+	case !queryRe.MatchString(a.Query):
+		return fmt.Errorf("query %q must match %s", a.Query, queryRe)
+	}
+	return nil
+}
+
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
 // isLoopback: plain http there stays on the host.
@@ -363,13 +462,21 @@ func (wf *Workflow) validate() error {
 	if wf.Egress, err = ParseEgress(net, string(wf.Egress)); err != nil {
 		return err
 	}
-	if wf.AIProxy != nil {
-		if err := wf.AIProxy.validate(); err != nil {
-			return fmt.Errorf("ai_proxy: %w", err)
+	if len(wf.Proxies) > 0 && !net.Gateway() {
+		return fmt.Errorf("proxies need network %s", config.NetworkGateway)
+	}
+	hosts := map[string]bool{}
+	for i, px := range wf.Proxies {
+		if px == nil {
+			return fmt.Errorf("proxy %d is empty", i+1)
 		}
-		if !net.Gateway() {
-			return fmt.Errorf("ai_proxy needs network %s", config.NetworkGateway)
+		if err := px.validate(); err != nil {
+			return fmt.Errorf("proxy %d: %w", i+1, err)
 		}
+		if hosts[px.Host] {
+			return fmt.Errorf("two proxies for %s", px.Host)
+		}
+		hosts[px.Host] = true
 	}
 	seen := map[string]bool{}
 	for _, in := range wf.Inputs {

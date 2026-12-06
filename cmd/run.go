@@ -121,6 +121,9 @@ func newRunCommand() *cobra.Command {
 			config.NetworkGateway, gateway.EgressNames))
 	cmd.Flags().BoolVar(&opts.Capture, "pcap", false,
 		fmt.Sprintf("save guest traffic to network.pcap in the job directory (needs --network %s)", config.NetworkGateway))
+	cmd.Flags().BoolVar(&opts.AllowLocalProxy, "allow-local-proxy", false,
+		"let the workflow's proxies reach the host and its networks (loopback, private, link-local), "+
+			"e.g. a model server on the host")
 	cmd.Flags().BoolVar(&opts.Boot.GUI, "gui", false, "show the VM window")
 	cmd.Flags().BoolVar(&echo, "show-output", false, "also print step output (always kept in the job's logs)")
 	return cmd

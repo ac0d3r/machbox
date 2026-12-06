@@ -35,6 +35,7 @@ Flags go before the plugin:
 | `--network <mode>` | `none`, `nat` or `gateway` ([network](./architecture.md#network)); default: the workflow's `network`, else `none` |
 | `--egress <policy>` | with `--network gateway`: `none`, `public` or `all` ([network](./architecture.md#network)); default: the workflow's `egress`; `none` if it sets none or `--network` is given |
 | `--pcap` | with `--network gateway`: save guest traffic to `network.pcap` in the job directory |
+| `--allow-local-proxy` | let the workflow's [proxies](./architecture.md#proxies) reach the host and its networks (loopback, private, link-local), e.g. a model server on the host |
 | `--gui` | show the VM window |
 | `--show-output` | also print step output |
 

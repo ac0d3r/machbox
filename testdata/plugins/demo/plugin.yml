@@ -76,32 +76,38 @@ workflows:
         output: probe.jsonl
         timeout: 1m
 
-  # The AI proxy with egress none: machbox.internal answers with the key
-  # added on the host (HTTP 200), while the internet does not resolve
-  # (curl exit 6). The guest sends only a placeholder key.
+  # Proxies with egress none: machbox.internal answers with the key added
+  # on the host (HTTP 200), example.machbox.internal forwards to
+  # example.com (HTTP 200), while the internet does not resolve (curl
+  # exit 6). The guest sends only a placeholder key.
   ai:
     network: gateway
-    ai_proxy:
-      upstream: https://api.anthropic.com
-      key_env: ANTHROPIC_API_KEY
+    proxies:
+      - host: machbox.internal
+        upstream: https://api.anthropic.com
+        auth: { type: anthropic, env: ANTHROPIC_API_KEY }
+      - host: example.machbox.internal
+        upstream: https://example.com
     inputs:
       proxy:  { default: "http://machbox.internal/v1/models", description: URL through the proxy }
+      named:  { default: "http://example.machbox.internal/", description: URL through the named proxy }
       public: { default: "https://example.com/", description: URL on the internet }
     steps:
       - id: probe
         run: [tools/probe, -o, "${{ output }}", -H, "x-api-key: machbox", -H, "anthropic-version: 2023-06-01",
-              "${{ inputs.proxy }}", "${{ inputs.public }}"]
+              "${{ inputs.proxy }}", "${{ inputs.named }}", "${{ inputs.public }}"]
         output: probe.jsonl
         timeout: 1m
 
-  # Claude Code in the guest, through the AI proxy; the session is the whole
+  # Claude Code in the guest, through a proxy; the session is the whole
   # workflow. The baseline needs claude pointed at http://machbox.internal
   # (see docs/environment-setup.md).
   ai-shell:
     network: gateway
-    ai_proxy:
-      upstream: https://api.anthropic.com
-      key_env: ANTHROPIC_API_KEY
+    proxies:
+      - host: machbox.internal
+        upstream: https://api.anthropic.com
+        auth: { type: anthropic, env: ANTHROPIC_API_KEY }
     steps:
       - id: claude
         attach: [claude]
