@@ -94,8 +94,8 @@ func TestImportKeepsOnlyBundleFiles(t *testing.T) {
 }
 
 func TestLoadBundleWithoutConfig(t *testing.T) {
-	if _, err := LoadBundle(t.TempDir()); !errors.Is(err, ErrNoBundleConfig) {
-		t.Fatalf("err = %v, want ErrNoBundleConfig", err)
+	if _, err := LoadBundle(t.TempDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("err = %v, want os.ErrNotExist", err)
 	}
 }
 

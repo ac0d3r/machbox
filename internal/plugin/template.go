@@ -96,6 +96,10 @@ func (v Vars) resolve(st *Step, ref string) (string, error) {
 }
 
 func expand(s string, lookup func(ref string) (string, error)) (string, error) {
+	// Checked on s itself: a value substituted in may hold "${{".
+	if strings.Contains(exprRe.ReplaceAllString(s, ""), "${{") {
+		return "", fmt.Errorf("malformed template in %q", s)
+	}
 	var firstErr error
 	out := exprRe.ReplaceAllStringFunc(s, func(m string) string {
 		val, err := lookup(exprRe.FindStringSubmatch(m)[1])
@@ -106,9 +110,6 @@ func expand(s string, lookup func(ref string) (string, error)) (string, error) {
 	})
 	if firstErr != nil {
 		return "", firstErr
-	}
-	if strings.Contains(out, "${{") {
-		return "", fmt.Errorf("malformed template in %q", s)
 	}
 	return out, nil
 }

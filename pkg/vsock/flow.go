@@ -69,6 +69,7 @@ func (c *flowConn) broadcast() {
 
 func (c *flowConn) readLoop() {
 	hdr := make([]byte, headerLen)
+	frame := make([]byte, maxFrame) // copied into buf, so reused
 	for {
 		if _, err := io.ReadFull(c.Conn, hdr); err != nil {
 			c.stop(err)
@@ -91,7 +92,7 @@ func (c *flowConn) readLoop() {
 				c.stop(errProtocol)
 				return
 			}
-			p := make([]byte, n)
+			p := frame[:n]
 			if _, err := io.ReadFull(c.Conn, p); err != nil {
 				c.stop(io.ErrUnexpectedEOF)
 				return

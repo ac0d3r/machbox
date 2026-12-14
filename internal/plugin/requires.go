@@ -19,10 +19,6 @@ const (
 	SIPEnabled  SIPState = "enabled"
 )
 
-// deprecatedFeatures may still be required, and every guest has them.
-// ssh: attach needed Remote Login; the agent now opens the terminal.
-var deprecatedFeatures = []string{"ssh"}
-
 // Requires constrains the guest a plugin runs in.
 type Requires struct {
 	// MacOS is a comma-separated list of version constraints, e.g.
@@ -43,7 +39,7 @@ func (r Requires) validate() error {
 		return fmt.Errorf("sip: unknown state %q (disabled, enabled)", r.SIP)
 	}
 	for _, f := range r.Features {
-		if !agent.KnownFeature(f) && !slices.Contains(deprecatedFeatures, f) {
+		if !agent.KnownFeature(f) {
 			return fmt.Errorf("features: unknown feature %q (%s)", f, strings.Join(agent.Features, ", "))
 		}
 	}
@@ -106,7 +102,7 @@ func (r Requires) Check(osVersion string, features []string) error {
 	}
 	var missing []string
 	for _, f := range r.Features {
-		if !slices.Contains(features, f) && !slices.Contains(deprecatedFeatures, f) {
+		if !slices.Contains(features, f) {
 			missing = append(missing, f)
 		}
 	}

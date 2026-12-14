@@ -10,8 +10,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/ac0d3r/machbox/internal/sanitize"
 
 	"github.com/sirupsen/logrus"
 )
@@ -87,13 +90,27 @@ func WaitReady(ctx context.Context, dial DialFunc, interval time.Duration) (*Cli
 	}
 }
 
-// Info returns the guest's description.
+// Info returns the guest's description, its text made safe to print and
+// store.
 func (c *Client) Info(ctx context.Context) (GuestInfo, error) {
 	var info GuestInfo
 	if err := c.doJSON(ctx, http.MethodGet, pathInfo, nil, &info); err != nil {
 		return GuestInfo{}, fmt.Errorf("guest info: %w", err)
 	}
-	return info, nil
+	return info.sanitized(), nil
+}
+
+// sanitized returns info with every string the guest reported cleaned.
+func (info GuestInfo) sanitized() GuestInfo {
+	for _, f := range []*string{&info.Hostname, &info.Username, &info.OSName, &info.OSVersion,
+		&info.BuildVersion, &info.AgentVersion, &info.ConsoleUser} {
+		*f = sanitize.Line(*f, maxGuestField)
+	}
+	info.IPs = slices.Clone(info.IPs)
+	for i, ip := range info.IPs {
+		info.IPs[i] = sanitize.Line(ip, maxGuestField)
+	}
+	return info
 }
 
 // Guest paths of the workdir and the share. Every run boots a fresh
@@ -170,7 +187,8 @@ func (c *Client) doJSON(ctx context.Context, method, path string, in, out any) e
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	// The guest may send anything: never decode more than a request may hold.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
 	return nil
@@ -210,7 +228,7 @@ func (c *Client) do(ctx context.Context, method, path string, in any) (*http.Res
 func responseError(resp *http.Response) error {
 	msg := resp.Status
 	var ae apiError
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRequestBody)).Decode(&ae); err == nil && ae.Error != "" {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&ae); err == nil && ae.Error != "" {
 		msg = ae.Error
 	}
 	if resp.StatusCode == http.StatusNotFound {
@@ -220,7 +238,7 @@ func responseError(resp *http.Response) error {
 }
 
 // LogGuest logs a guest that is ready, with its features in the words of vm
-// list and plugin requirements.
+// list and plugin requirements. info comes from Info, already sanitized.
 func LogGuest(info GuestInfo, features []string) {
 	f := strings.Join(features, ",")
 	if f == "" {
@@ -228,30 +246,14 @@ func LogGuest(info GuestInfo, features []string) {
 	}
 	ip := ""
 	if len(info.IPs) > 0 {
-		ip = ", ip " + clean(strings.Join(info.IPs, ","))
+		ip = ", ip " + strings.Join(info.IPs, ",")
 	}
 	logrus.Infof("guest ready: %s %s (%s), host %q, agent %s as %s%s, features: %s",
-		clean(info.OSName), clean(info.OSVersion), clean(info.BuildVersion),
-		info.Hostname, clean(info.AgentVersion), clean(info.Username), ip, f)
+		info.OSName, info.OSVersion, info.BuildVersion, info.Hostname, info.AgentVersion, info.Username, ip, f)
 	if info.Username != "root" {
-		logrus.Warnf("guest agent running as non-root user: %s", clean(info.Username))
+		logrus.Warnf("guest agent running as non-root user: %s", info.Username)
 	}
 }
 
-// maxGuestField caps a guest-reported value in the log.
+// maxGuestField caps a string the guest reports.
 const maxGuestField = 256
-
-// clean makes a value the guest reports safe to print: a sample may control
-// the guest, agent included, so control characters (terminal escapes) are
-// replaced and the length is capped.
-func clean(s string) string {
-	if len(s) > maxGuestField {
-		s = s[:maxGuestField] + "…"
-	}
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 {
-			return '?'
-		}
-		return r
-	}, strings.ToValidUTF8(s, "?"))
-}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/plugin"
+	"github.com/ac0d3r/machbox/internal/sanitize"
 
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
@@ -173,7 +174,7 @@ func (j *Job) runStep(ctx context.Context, g Guest, wd agent.WorkDir, st *plugin
 		}
 		if err != nil {
 			// Error text can carry guest output (stderr).
-			rec.Error = sanitize(err.Error())
+			rec.Error = sanitize.Text(err.Error(), maxErrorLen)
 			err = &stepError{msg: rec.Error, err: err}
 			logrus.Errorf("step %s: %s: %s", st.ID, rec.Status, rec.Error)
 		}
@@ -339,11 +340,12 @@ func (c *capWriter) Write(p []byte) (int, error) {
 // cannot drive the terminal with escape sequences.
 type termWriter struct {
 	w       io.Writer
-	pending bool // the previous Write ended with 0xC2, a possible C1 lead byte
+	pending bool   // the previous Write ended with 0xC2, a possible C1 lead byte
+	buf     []byte // reused between writes
 }
 
 func (t *termWriter) Write(p []byte) (int, error) {
-	out := make([]byte, 0, len(p)+1)
+	out := t.buf[:0]
 	if t.pending {
 		out = append(out, 0xC2)
 		t.pending = false
@@ -365,24 +367,11 @@ func (t *termWriter) Write(p []byte) (int, error) {
 		}
 		out = append(out, b)
 	}
+	t.buf = out
 	if _, err := t.w.Write(out); err != nil {
 		return 0, err
 	}
 	return len(p), nil
-}
-
-// sanitize makes guest-controlled text safe to store and print: control
-// characters (terminal escapes) are replaced and the length is capped.
-func sanitize(s string) string {
-	if len(s) > maxErrorLen {
-		s = s[:maxErrorLen] + "… (truncated)"
-	}
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 && r != '\n' && r != '\t' || r == 0x7f || r >= 0x80 && r < 0xa0 {
-			return '?'
-		}
-		return r
-	}, strings.ToValidUTF8(s, "?"))
 }
 
 func (j *Job) trySave() {

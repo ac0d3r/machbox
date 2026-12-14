@@ -5,6 +5,7 @@ import (
 
 	nested "github.com/antonfisher/nested-logrus-formatter"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/term"
 )
 
 const TimeFormat = "2006-01-02T15:04:05.000Z0700"
@@ -15,32 +16,25 @@ type Config struct {
 }
 
 // Init sets up logging to stderr, which keeps stdout for command output.
-func Init(cfg *Config) error {
-	if cfg.Level == "" {
-		cfg.Level = "info"
+// An empty Level is info.
+func Init(cfg Config) error {
+	level := logrus.InfoLevel
+	if cfg.Level != "" {
+		var err error
+		if level, err = logrus.ParseLevel(cfg.Level); err != nil {
+			return err
+		}
 	}
-
 	if cfg.JSON {
 		logrus.SetFormatter(&logrus.JSONFormatter{TimestampFormat: TimeFormat})
 	} else {
 		logrus.SetFormatter(&nested.Formatter{
 			TimestampFormat: TimeFormat,
-			HideKeys:        false,
 			// Escape codes are for a terminal: a pipe or a file gets plain text.
-			NoColors: !isTerminal(os.Stderr),
+			NoColors: !term.IsTerminal(int(os.Stderr.Fd())), // #nosec G115 -- a file descriptor
 		})
-	}
-
-	level, err := logrus.ParseLevel(cfg.Level)
-	if err != nil {
-		return err
 	}
 	logrus.SetLevel(level)
 	logrus.SetOutput(os.Stderr)
 	return nil
-}
-
-func isTerminal(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }

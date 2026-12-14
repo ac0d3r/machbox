@@ -126,15 +126,14 @@ To install a new agent after a Machbox release, or set up more later, run:
 machbox vm setup <uuid-or-name>
 ```
 
-`machbox vm update-agent` is an alias. In the VM window, open Machbox Setup again
+In the VM window, open Machbox Setup again
 as above: it shows **Update Agent…** when the installed agent is another build, and asks
 for the password again, which also refreshes automatic login.
 
 `machbox vm import`, `machbox vm setup` and `machbox vm list` print each baseline's
 agent version and [features](./architecture.md#baselines), recorded when the setup
 window closed. `machbox run` only picks baselines that have the features a plugin
-requires. Baselines recorded by older versions list only `sip-disabled`: run
-`machbox vm setup` once to record the rest.
+requires.
 
 ## Duplicate a Baseline
 

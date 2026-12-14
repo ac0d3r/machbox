@@ -71,6 +71,15 @@ func TestParseManifest(t *testing.T) {
 	if !reflect.DeepEqual(args, want) {
 		t.Errorf("args = %q", args)
 	}
+
+	// A value is substituted as is, even one that looks like a template.
+	args, err = wf.Steps[1].Args(Vars{Inputs: map[string]string{"sample": "${{ x }}", "timeout": "${{"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args[4] != "--duration=${{" || args[7] != "${{ x }}" {
+		t.Errorf("args = %q", args)
+	}
 }
 
 func TestParseManifestErrors(t *testing.T) {
@@ -185,14 +194,6 @@ func TestRequires(t *testing.T) {
 	}
 	if err := tools.Check("15.0", []string{"rosetta"}); err == nil || !strings.Contains(err.Error(), "lacks clt") {
 		t.Errorf("missing clt: err = %v", err)
-	}
-	// ssh is deprecated: still accepted, and met by any guest.
-	old := Requires{Features: []string{"ssh"}}
-	if err := old.validate(); err != nil {
-		t.Errorf("features [ssh]: %v", err)
-	}
-	if err := old.Check("15.0", []string{"agent"}); err != nil {
-		t.Errorf("features [ssh] on a guest without it: %v", err)
 	}
 	if (Requires{Features: []string{"sshd"}}).validate() == nil {
 		t.Error("unknown feature accepted")

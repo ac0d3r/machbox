@@ -36,7 +36,7 @@ type GuestInfo struct {
 	ConsoleUser string `json:"console_user,omitempty"`
 	// IPs are the guest's IPv4 addresses, loopback and link-local left
 	// out; none without a network. Read on every request: DHCP may finish
-	// after the agent starts. Older agents do not report them.
+	// after the agent starts.
 	IPs []string `json:"ips,omitempty"`
 }
 

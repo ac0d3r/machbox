@@ -62,7 +62,7 @@ Once setup succeeds, `baseline.json` next to them records the baseline: name, gu
 
 Commands coordinate through a `flock` on the baseline directory. `vm import` and `vm setup` hold it exclusively until the record is saved, and `vm remove` while it deletes; copying it (a run's snapshot, `vm duplicate`) holds it shared, only while copying. So copies go on together, but never of a baseline mid-write or mid-removal. Nothing waits: a command that finds a conflicting lock fails at once, since setup can take an hour.
 
-Booting never reads VirtualBuddy metadata again. Baselines imported by old versions (a whole `.vbvm` copy, without `config.json`) are refused: remove them and import again.
+Booting never reads VirtualBuddy metadata again.
 
 Import and `vm setup` boot the baseline with a GUI, `nat` networking and `guest.dmg` attached. The user runs Machbox Setup from it. Until the window closes, the host has the agent check the guest every few seconds (`GET /v1/check`); the baseline is ready once a compatible [agent](#guest-agent) answers with automatic login on. The DMG is embedded in the binary and extracted to `data/guest-<sha256[:12]>.dmg` only when needed, atomically and read-only.
 
@@ -168,7 +168,7 @@ version: 0.1.0
 requires:                   # how baselines are matched: see Baselines
   macos: ">=13.0"           # comma-separated constraints: >= <= == > <
   # sip: disabled           # disabled | enabled | omitted (any)
-  # features: [rosetta, clt] # baseline features, see below; omitted (any). ssh is deprecated: met by any baseline
+  # features: [rosetta, clt] # baseline features, see below; omitted (any)
 workflows:
   analyze:
     inputs:                 # declaration order = positional argument order (booleans excluded)

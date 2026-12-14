@@ -112,12 +112,15 @@ func TestTermWriter(t *testing.T) {
 	}
 }
 
-func TestSanitize(t *testing.T) {
-	if got := sanitize("ok\tline\n\x1b]52;c;evil\x07\x9b31m"); got != "ok\tline\n?]52;c;evil??31m" {
-		t.Errorf("sanitize = %q", got)
+type infoGuest agent.GuestInfo
+
+func (g infoGuest) Info(context.Context) (agent.GuestInfo, error) { return agent.GuestInfo(g), nil }
+
+func TestWaitSessionRefusesBadUser(t *testing.T) {
+	if user, err := waitSession(context.Background(), infoGuest{ConsoleUser: "alice"}); err != nil || user != "alice" {
+		t.Fatalf("waitSession = %q, %v", user, err)
 	}
-	long := sanitize(strings.Repeat("é", maxErrorLen))
-	if !strings.HasSuffix(long, "… (truncated)") || len(long) > maxErrorLen+len("… (truncated)") {
-		t.Errorf("long message not capped: %d bytes", len(long))
+	if _, err := waitSession(context.Background(), infoGuest{ConsoleUser: "x; rm -rf /"}); err == nil {
+		t.Fatal("accepted a console user that is not a user name")
 	}
 }

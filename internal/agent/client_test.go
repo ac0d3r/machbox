@@ -344,19 +344,21 @@ func TestCheckWithoutAgentSupport(t *testing.T) {
 	}
 }
 
-func TestCleanGuestField(t *testing.T) {
-	tests := []struct{ in, want string }{
-		{"macOS", "macOS"},
-		{"15.1 (24B83)", "15.1 (24B83)"},
-		{"x\x1b]0;pwned\x07y", "x?]0;pwned?y"},
-		{"a\nb\tc\x7f", "a?b?c?"},
-		{"c1\u009bm", "c1?m"},
-		{"bad\xffutf8", "bad?utf8"},
-		{strings.Repeat("a", maxGuestField+10), strings.Repeat("a", maxGuestField) + "…"},
+func TestGuestInfoSanitized(t *testing.T) {
+	in := GuestInfo{
+		Hostname:    "mac\x1b]0;pwned\x07",
+		ConsoleUser: "user\u009b",
+		OSVersion:   strings.Repeat("1", maxGuestField+10),
+		IPs:         []string{"192.168.127.2\n"},
 	}
-	for _, tt := range tests {
-		if got := clean(tt.in); got != tt.want {
-			t.Errorf("clean(%q) = %q, want %q", tt.in, got, tt.want)
-		}
+	got := in.sanitized()
+	if got.Hostname != "mac?]0;pwned?" || got.ConsoleUser != "user?" || got.IPs[0] != "192.168.127.2?" {
+		t.Errorf("sanitized = %+v", got)
+	}
+	if got.OSVersion != strings.Repeat("1", maxGuestField)+"…" {
+		t.Errorf("OSVersion not capped: %d bytes", len(got.OSVersion))
+	}
+	if in.IPs[0] != "192.168.127.2\n" {
+		t.Error("sanitized changed the original's IPs")
 	}
 }

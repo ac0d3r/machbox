@@ -103,9 +103,8 @@ func newVMDuplicateCommand() *cobra.Command {
 
 func newVMSetupCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:     "setup <uuid-or-name>",
-		Aliases: []string{"update-agent"},
-		Short:   "Update the guest agent or change the tools of an imported baseline",
+		Use:   "setup <uuid-or-name>",
+		Short: "Update the guest agent or change the tools of an imported baseline",
 		Long: "Boots the baseline with the current MachboxGuest disk attached. " +
 			"In the VM window, open MachboxGuest and run Machbox Setup, " +
 			"then close the window when checks pass.",

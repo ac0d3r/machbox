@@ -18,16 +18,12 @@ import (
 	"github.com/ac0d3r/machbox/pkg/vsock"
 )
 
-const usage = "usage: machbox-guest"
-
 func main() {
-	switch {
-	case len(os.Args) == 1:
-		os.Exit(run())
-	default:
-		fmt.Fprintln(os.Stderr, usage)
+	if len(os.Args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: machbox-guest")
 		os.Exit(2)
 	}
+	os.Exit(run())
 }
 
 func run() int {
@@ -77,19 +73,19 @@ func collectGuestInfo() agent.GuestInfo {
 		info.Username = u.Username
 	}
 
-	if v, err := runTrim(exec.Command("scutil", "--get", "ComputerName")); err == nil {
+	if v, err := runTrim(exec.Command("/usr/sbin/scutil", "--get", "ComputerName")); err == nil {
 		info.Hostname = v
 	}
-	if v, err := runTrim(exec.Command("sw_vers", "-productName")); err == nil {
+	if v, err := runTrim(exec.Command("/usr/bin/sw_vers", "-productName")); err == nil {
 		info.OSName = v
 	}
-	if v, err := runTrim(exec.Command("sw_vers", "-productVersion")); err == nil {
+	if v, err := runTrim(exec.Command("/usr/bin/sw_vers", "-productVersion")); err == nil {
 		info.OSVersion = v
 	}
-	if v, err := runTrim(exec.Command("sw_vers", "-buildVersion")); err == nil {
+	if v, err := runTrim(exec.Command("/usr/bin/sw_vers", "-buildVersion")); err == nil {
 		info.BuildVersion = v
 	}
-	if csr, err := runTrim(exec.Command("csrutil", "status")); err == nil {
+	if csr, err := runTrim(exec.Command("/usr/bin/csrutil", "status")); err == nil {
 		info.SIPDisabled = sipDisabled(csr)
 	}
 	return info
@@ -106,7 +102,7 @@ func consoleUser() string {
 	}
 	uid := strconv.FormatUint(uint64(st.Uid), 10)
 	// #nosec G204 -- uid is numeric, from stat.
-	if exec.Command("pgrep", "-x", "-U", uid, "Finder").Run() != nil {
+	if exec.Command("/usr/bin/pgrep", "-x", "-U", uid, "Finder").Run() != nil {
 		return ""
 	}
 	u, err := user.LookupId(uid)
@@ -162,7 +158,7 @@ func mountVirtioFS(mountpoint string) error {
 		return fmt.Errorf("mkdir %s: %w", mountpoint, err)
 	}
 	// #nosec G204 -- tag is fixed; mountpoint comes from the trusted host.
-	out, err := exec.Command("mount_virtiofs", agent.ShareTag, mountpoint).CombinedOutput()
+	out, err := exec.Command("/sbin/mount_virtiofs", agent.ShareTag, mountpoint).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("mount_virtiofs: %w (%s)", err, strings.TrimSpace(string(out)))
 	}

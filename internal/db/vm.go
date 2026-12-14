@@ -65,7 +65,7 @@ func CreateVM(vm *VM) error {
 		if _, err := os.Stat(recordPath(vm.UUID)); err == nil {
 			return fmt.Errorf("baseline %s is already recorded", vm.UUID)
 		}
-		if err := nameFree(vm.Name, vm.UUID); err != nil {
+		if err := NameFree(vm.Name, vm.UUID); err != nil {
 			return err
 		}
 		now := time.Now()
@@ -87,7 +87,7 @@ func UpdateVM(uuid string, fn func(*VM)) (*VM, error) {
 			return err
 		}
 		fn(vm)
-		if err := nameFree(vm.Name, vm.UUID); err != nil {
+		if err := NameFree(vm.Name, vm.UUID); err != nil {
 			return err
 		}
 		vm.UpdatedAt = time.Now()
@@ -165,15 +165,16 @@ func ListVMs() ([]VM, error) {
 	return vms, nil
 }
 
-// nameFree fails if a baseline other than uuid is named name.
-func nameFree(name, uuid string) error {
+// NameFree fails with ErrNameTaken if a baseline other than uuid ("" for
+// none) is named name. Create and update check it again under the lock.
+func NameFree(name, uuid string) error {
 	same, err := FindVMsByName(name)
 	if err != nil {
 		return err
 	}
 	for i := range same {
 		if same[i].UUID != uuid {
-			return ErrNameTaken
+			return fmt.Errorf("%w: %q", ErrNameTaken, name)
 		}
 	}
 	return nil

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ac0d3r/machbox/internal/sanitize"
+
 	"github.com/sirupsen/logrus"
 )
 
@@ -234,20 +236,10 @@ func (b *scrubBody) Close() error {
 	return err
 }
 
-// clean makes guest text safe to log: control characters (terminal
-// escapes) are replaced and the length is capped.
-func clean(s string) string {
-	const maxLen = 256
-	if len(s) > maxLen {
-		s = s[:maxLen] + "…"
-	}
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 {
-			return '?'
-		}
-		return r
-	}, strings.ToValidUTF8(s, "?"))
-}
+// maxLogged caps guest text in the log.
+const maxLogged = 256
+
+func clean(s string) string { return sanitize.Line(s, maxLogged) }
 
 // proxies routes each request to the proxy for its Host.
 type proxies map[string]http.Handler

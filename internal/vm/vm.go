@@ -36,7 +36,9 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	if strings.TrimSpace(opts.VbvmPath) == "" {
 		return nil, errors.New("vbvm path is required")
 	}
-	if err := checkNameFree(name, ""); err != nil {
+	// Checked again when the baseline is recorded; this saves setting up
+	// one that cannot be.
+	if err := db.NameFree(name, ""); err != nil {
 		return nil, err
 	}
 
@@ -54,12 +56,7 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 		return nil, err
 	}
 
-	vmsDir := assets.VMsDir()
-	dir := filepath.Join(vmsDir, id)
-	if err := os.MkdirAll(vmsDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create baseline directory: %w", err)
-	}
-
+	dir := assets.VMPath(id)
 	defer func() {
 		if err == nil {
 			return
@@ -88,14 +85,7 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("import %s failed: %w", id, err)
 	}
-	if res == nil {
-		return nil, fmt.Errorf("import %s failed: setup returned no guest info (aborted?)", id)
-	}
 
-	// Again: setup took long enough for another baseline to take the name.
-	if err := checkNameFree(name, ""); err != nil {
-		return nil, err
-	}
 	vm = &db.VM{
 		UUID:         id,
 		Name:         name,
@@ -138,9 +128,6 @@ func Reconfigure(ctx context.Context, identifier string) (*db.VM, error) {
 	if err != nil {
 		return nil, fmt.Errorf("setup of %s failed: %w", vm.UUID, err)
 	}
-	if res == nil {
-		return nil, fmt.Errorf("setup of %s failed: no guest info (aborted?)", vm.UUID)
-	}
 
 	vm, err = db.UpdateVM(vm.UUID, func(vm *db.VM) {
 		vm.OSName = res.Info.OSName
@@ -169,7 +156,7 @@ func Duplicate(identifier, newName string) (*db.VM, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkNameFree(newName, ""); err != nil {
+	if err := db.NameFree(newName, ""); err != nil {
 		return nil, err
 	}
 
@@ -206,7 +193,7 @@ func cloneBaseline(src, dst string) (err error) {
 	}
 	defer lock.Close()
 
-	bundle, err := loadBundle(src)
+	bundle, err := config.LoadBundle(src)
 	if err != nil {
 		return fmt.Errorf("load baseline bundle: %w", err)
 	}
@@ -255,22 +242,6 @@ func flockBaseline(dir string, how int) (*os.File, error) {
 	return f, nil
 }
 
-// checkNameFree fails if a baseline other than except (a UUID, or "") is
-// named name. Baselines are looked up by name, so a second one would make
-// both ambiguous.
-func checkNameFree(name, except string) error {
-	same, err := db.FindVMsByName(name)
-	if err != nil {
-		return err
-	}
-	for i := range same {
-		if same[i].UUID != except {
-			return fmt.Errorf("a baseline named %q already exists", name)
-		}
-	}
-	return nil
-}
-
 // List returns imported baselines.
 func List() ([]db.VM, error) {
 	return db.ListVMs()
@@ -287,10 +258,6 @@ func Rename(identifier, newName string) (*db.VM, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkNameFree(newName, vm.UUID); err != nil {
-		return nil, err
-	}
-
 	vm, err = db.UpdateVM(vm.UUID, func(vm *db.VM) { vm.Name = newName })
 	if err != nil {
 		return nil, fmt.Errorf("rename baseline: %w", err)
@@ -327,23 +294,12 @@ func Remove(identifier string) (*db.VM, error) {
 	return vm, nil
 }
 
-// loadBundle opens a baseline directory. Baselines imported by old versions,
-// as a whole VirtualBuddy bundle, are no longer read: they have to be
-// imported again.
-func loadBundle(dir string) (*config.Bundle, error) {
-	b, err := config.LoadBundle(dir)
-	if errors.Is(err, config.ErrNoBundleConfig) {
-		return nil, fmt.Errorf("%w: the baseline was imported by an old machbox version; "+
-			"remove it with `machbox vm remove` and import its VirtualBuddy VM again", err)
-	}
-	return b, err
-}
-
-// Resolve looks up a baseline by UUID or unique name.
+// Resolve looks up a baseline by UUID or name, which is unique.
 func Resolve(identifier string) (*db.VM, error) {
 	identifier = strings.TrimSpace(identifier)
+	notFound := fmt.Errorf("no baseline found for %q", identifier)
 	if identifier == "" {
-		return nil, &ErrBaselineNotFound{Identifier: identifier}
+		return nil, notFound
 	}
 
 	if looksLikeUUID(identifier) {
@@ -360,14 +316,10 @@ func Resolve(identifier string) (*db.VM, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch len(vms) {
-	case 0:
-		return nil, &ErrBaselineNotFound{Identifier: identifier}
-	case 1:
-		return &vms[0], nil
-	default:
-		return nil, &ErrAmbiguousName{Name: identifier}
+	if len(vms) == 0 {
+		return nil, notFound
 	}
+	return &vms[0], nil
 }
 
 func newUUID() (string, error) {

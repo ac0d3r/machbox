@@ -36,6 +36,7 @@ const (
 	// sourceFile records the release an installed plugin came from.
 	sourceFile = ".machbox-source.json"
 
+	maxReleaseSize   = 10 << 20 // a release's JSON
 	maxArchiveSize   = 1 << 30
 	maxExtractedSize = 4 << 30
 )
@@ -261,7 +262,6 @@ type release struct {
 type asset struct {
 	Name   string `json:"name"`
 	URL    string `json:"browser_download_url"`
-	Size   int64  `json:"size"`
 	Digest string `json:"digest"`
 }
 
@@ -299,7 +299,7 @@ func (s *Store) getRelease(ctx context.Context, repo, rel string) (*release, err
 		return nil, fmt.Errorf("GitHub %s: %s", repo, resp.Status)
 	}
 	var r release
-	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxReleaseSize)).Decode(&r); err != nil {
 		return nil, fmt.Errorf("GitHub %s: %w", repo, err)
 	}
 	return &r, nil

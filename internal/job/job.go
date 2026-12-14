@@ -22,6 +22,7 @@ import (
 	"github.com/ac0d3r/machbox/internal/assets"
 	"github.com/ac0d3r/machbox/internal/db"
 	"github.com/ac0d3r/machbox/internal/plugin"
+	"github.com/ac0d3r/machbox/internal/sanitize"
 
 	"github.com/sirupsen/logrus"
 )
@@ -177,7 +178,7 @@ func (j *Job) settle(err error) {
 	j.Error = ""
 	if err != nil {
 		j.Status = StatusFailed
-		j.Error = sanitize(err.Error())
+		j.Error = sanitize.Text(err.Error(), maxErrorLen)
 	}
 	for _, s := range j.Steps {
 		if s.Status == StatusPending {

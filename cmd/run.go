@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"slices"
@@ -16,7 +17,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
-	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 )
 
 func newRunCommand() *cobra.Command {
@@ -130,19 +131,12 @@ func newRunCommand() *cobra.Command {
 }
 
 func printWorkflows(cmd *cobra.Command, p *plugin.Plugin) {
-	names := make([]string, 0, len(p.Workflows))
-	for name := range p.Workflows {
-		names = append(names, name)
-	}
-	slices.Sort(names)
 	fmt.Fprintf(cmd.OutOrStdout(), "Workflows of %s %s:\n", p.Name, p.Version)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(p.Workflows)) {
 		fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", name)
 	}
 }
 
-// isTerminal reports whether f is a terminal.
 func isTerminal(f *os.File) bool {
-	_, err := unix.IoctlGetTermios(int(f.Fd()), unix.TIOCGETA)
-	return err == nil
+	return term.IsTerminal(int(f.Fd())) // #nosec G115 -- a file descriptor
 }

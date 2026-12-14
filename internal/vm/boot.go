@@ -51,11 +51,7 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	// Boot only returns after the VM has stopped (or the stop timed out).
 	defer stopNetwork()
 
-	vmcfg, err := r.VMConfig(config.VMOptions{
-		DisplayWidth:  config.DefaultDisplayWidth,
-		DisplayHeight: config.DefaultDisplayHeight,
-		Network:       network,
-	})
+	vmcfg, err := r.VMConfig(config.VMOptions{Network: network})
 	if err != nil {
 		return fmt.Errorf("create vm configuration: %w", err)
 	}
@@ -91,7 +87,7 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	var graphicErr error
 	if opts.GUI {
 		// Returns when the window is closed or the VM stops.
-		graphicErr = inst.ShowGraphic(config.DefaultDisplayWidth, config.DefaultDisplayHeight)
+		graphicErr = inst.ShowGraphic(config.DisplayWidth, config.DisplayHeight)
 		cancel()
 	}
 	<-done
@@ -106,10 +102,13 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	return runErr
 }
 
-// stopVM stops the VM at once and waits for it: a run's snapshot is
-// discarded, so the guest need not shut down cleanly.
+// stopVM stops the VM at once and waits until it has released its files:
+// a run's snapshot is discarded, and setup has the user close the window, so
+// the guest need not shut down cleanly.
 func stopVM(inst *boxvm.VMInstance) {
-	_ = inst.Shutdown()
+	if err := inst.Shutdown(); err != nil {
+		logrus.Warnf("stop the VM: %v", err)
+	}
 	select {
 	case <-inst.AlreadyShutdown():
 	case <-time.After(30 * time.Second):
