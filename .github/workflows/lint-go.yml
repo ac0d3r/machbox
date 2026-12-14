@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "**/*.go"
+      - "testdata/**"
       - "go.mod"
       - "go.sum"
       - ".golangci.yml"
@@ -13,6 +14,7 @@ on:
   pull_request:
     paths:
       - "**/*.go"
+      - "testdata/**"
       - "go.mod"
       - "go.sum"
       - ".golangci.yml"
@@ -21,6 +23,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a pull request supersedes its running checks.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   golangci:
@@ -32,15 +39,16 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
 
       - name: Prepare embed
         run: |
           mkdir -p internal/assets/data/ && touch internal/assets/data/placeholder
 
+      - name: go.mod is tidy
+        run: go mod tidy -diff
+
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
 
@@ -53,12 +61,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
 
       - name: Prepare embed
         run: |
           mkdir -p internal/assets/data/ && touch internal/assets/data/placeholder
 
       - name: Test machbox
-        run: go test ./...
+        run: go test -race ./...

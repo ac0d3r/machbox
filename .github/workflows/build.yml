@@ -4,10 +4,22 @@ on:
   push:
     tags:
       - 'v*'
+  # The guest agent and its disk image are only built here: check changes
+  # to them before a release does.
+  pull_request:
+    paths:
+      - "guest-agent/**"
+      - "Makefile"
+      - "entitlements.plist"
+      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -26,7 +38,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
 
@@ -68,13 +80,13 @@ jobs:
           find dist -type f -name 'machbox-darwin-*' -exec cp {} release/ \;
 
       - name: Create Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: release/machbox-darwin-*
           generate_release_notes: true
 
       - name: Update Homebrew tap
-        uses: mislav/bump-homebrew-formula-action@v4
+        uses: mislav/bump-homebrew-formula-action@f865c8b0dbebd6e263cc06782a0e974c61cf12d2 # v4.2
         with:
           formula-name: machbox
           homebrew-tap: ac0d3r/homebrew-tap
