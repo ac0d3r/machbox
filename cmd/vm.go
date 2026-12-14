@@ -29,22 +29,13 @@ func newVMCommand() *cobra.Command {
 	return cmd
 }
 
-func withBaselines(run func(*cobra.Command, []string) error) func(*cobra.Command, []string) error {
-	return func(cmd *cobra.Command, args []string) error {
-		if err := db.Init(); err != nil {
-			return err
-		}
-		return run(cmd, args)
-	}
-}
-
 func newVMImportCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:          "import <path.vbvm> <name>",
 		Short:        "Import a VirtualBuddy VM as a ready baseline",
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
-		RunE: withBaselines(func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			rec, err := vm.Import(cmd.Context(), vm.ImportOptions{
 				VbvmPath: args[0],
 				Name:     args[1],
@@ -53,7 +44,7 @@ func newVMImportCommand() *cobra.Command {
 				return err
 			}
 			return printBaselines(cmd.OutOrStdout(), *rec)
-		}),
+		},
 	}
 }
 
@@ -63,13 +54,13 @@ func newVMListCommand() *cobra.Command {
 		Short:        "List imported baselines",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
-		RunE: withBaselines(func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			vms, err := vm.List()
 			if err != nil {
 				return err
 			}
 			return printBaselines(cmd.OutOrStdout(), vms...)
-		}),
+		},
 	}
 }
 
@@ -80,14 +71,14 @@ func newVMRenameCommand() *cobra.Command {
 		Short:        "Rename a baseline",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
-		RunE: withBaselines(func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			rec, err := vm.Rename(args[0], name)
 			if err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", rec.UUID, rec.Name)
 			return nil
-		}),
+		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "new baseline name")
 	_ = cmd.MarkFlagRequired("name")
@@ -100,13 +91,13 @@ func newVMDuplicateCommand() *cobra.Command {
 		Short:        "Copy a baseline, to configure the copy independently",
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
-		RunE: withBaselines(func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			rec, err := vm.Duplicate(args[0], args[1])
 			if err != nil {
 				return err
 			}
 			return printBaselines(cmd.OutOrStdout(), *rec)
-		}),
+		},
 	}
 }
 
@@ -120,13 +111,13 @@ func newVMSetupCommand() *cobra.Command {
 			"then close the window when checks pass.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
-		RunE: withBaselines(func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			rec, err := vm.Reconfigure(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
 			return printBaselines(cmd.OutOrStdout(), *rec)
-		}),
+		},
 	}
 }
 
@@ -138,7 +129,7 @@ func newVMRemoveCommand() *cobra.Command {
 		Aliases:      []string{"rm"},
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
-		RunE: withBaselines(func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			rec, err := vm.Resolve(args[0])
 			if err != nil {
 				return err
@@ -155,7 +146,7 @@ func newVMRemoveCommand() *cobra.Command {
 			}
 			_, err = vm.Remove(rec.UUID)
 			return err
-		}),
+		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "remove without asking")
 	return cmd

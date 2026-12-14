@@ -56,7 +56,7 @@ AuxiliaryStorage  HardwareModel  MachineIdentifier
 Disk.img          config.json    # {"version":1,"cpu_count":…,"memory_size":…}
 ```
 
-Once setup succeeds, `baseline.json` next to them records the baseline: name, guest OS, agent version and features. A directory without one, an import in progress or an interrupted one, is not a baseline. Record writes take a lock (`vms/.records.lock`) so names stay unique. Versions before this one kept records in `~/.machbox/machbox.sqlite`; the first command that reads baselines moves them into `baseline.json` files with macOS's `sqlite3` and renames the database to `machbox.sqlite.migrated`.
+Once setup succeeds, `baseline.json` next to them records the baseline: name, guest OS, agent version and features. A directory without one, an import in progress or an interrupted one, is not a baseline. Record writes take a lock (`vms/.records.lock`) so names stay unique.
 
 `vm duplicate` clones a baseline the same way, keeping its machine identity.
 
@@ -344,7 +344,7 @@ machbox does not configure the guest's clients: point them at the `host` in the 
 | `internal/plugin/store` | installed plugins: GitHub release download, verification, extraction |
 | `internal/job` | job directory and record, step execution in the guest, output collection |
 | `internal/assets` | `~/.machbox` layout, embedded guest DMG |
-| `internal/db` | baseline records (`baseline.json`), migration from the old SQLite database |
+| `internal/db` | baseline records (`baseline.json`) |
 | `internal/logger` | logrus setup for `--log-level`, `--log-json` |
 | `pkg/vm` | VM instance: start/stop, state, GUI, vsock connect |
 | `pkg/vm/config` | baseline bundle format, VirtualBuddy import, snapshot, `Virtualization.framework` configuration |

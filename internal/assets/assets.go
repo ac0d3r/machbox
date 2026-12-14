@@ -21,8 +21,6 @@ var dataFS embed.FS
 const (
 	appDirName = ".machbox"
 
-	legacyDBName = "machbox.sqlite"
-
 	vmsDirName     = "vms"
 	runsDirName    = "runs"
 	jobsDirName    = "jobs"
@@ -171,10 +169,6 @@ func removeOldExtractions(dir, stem, ext, keep string) {
 
 // Dir returns the root application directory (~/.machbox).
 func AppDir() string { return appDir }
-
-// LegacyDBPath returns the SQLite database earlier versions kept baseline
-// records in (~/.machbox/machbox.sqlite), now only read to migrate them.
-func LegacyDBPath() string { return filepath.Join(appDir, legacyDBName) }
 
 // VMsDir returns the directory that holds imported VM baselines
 // (~/.machbox/vms). Each baseline lives in its own UUID-named subdirectory.

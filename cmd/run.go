@@ -42,7 +42,7 @@ func newRunCommand() *cobra.Command {
 			"  machbox run testdata/plugins/demo info ./sample",
 		Args:         cobra.MinimumNArgs(1),
 		SilenceUsage: true,
-		RunE: withBaselines(func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := loadPlugin(args[0])
 			if err != nil {
 				return err
@@ -109,7 +109,7 @@ func newRunCommand() *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), j.Dir)
 			}
 			return err
-		}),
+		},
 	}
 	cmd.Flags().SetInterspersed(false)
 	cmd.Flags().StringVarP(&opts.Baseline, "vm", "m", "",
