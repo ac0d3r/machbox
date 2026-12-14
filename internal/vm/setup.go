@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -54,7 +52,7 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	bundle, err := loadBundle(dir)
+	bundle, err := config.LoadBundle(dir)
 	if err != nil {
 		return nil, fmt.Errorf("load baseline bundle: %w", err)
 	}
@@ -64,11 +62,9 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 		return nil, err
 	}
 
-	vmcfg, err := config.NewMacVMConf(bundle, &config.VMOptions{
-		DisplayWidth:  config.DefaultDisplayWidth,
-		DisplayHeight: config.DefaultDisplayHeight,
-		Disks:         []config.StorageDisk{{Path: guestDMG, ReadOnly: true}},
-		Network:       config.Network{Enable: true, Mode: config.NetworkNAT},
+	vmcfg, err := config.NewMacVMConf(bundle, config.VMOptions{
+		Disks:   []config.StorageDisk{{Path: guestDMG, ReadOnly: true}},
+		Network: config.Network{Enable: true, Mode: config.NetworkNAT},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create vm configuration: %w", err)
@@ -119,36 +115,19 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 			done <- outcome{err: err}
 			return
 		}
-		if err := finalizeBaseline(dir); err != nil {
-			done <- outcome{err: err}
-			return
-		}
 		done <- outcome{info: info}
 	}()
 
-	logrus.Infof("showing GUI (%dx%d); %s",
-		config.DefaultDisplayWidth, config.DefaultDisplayHeight, setupHint)
+	logrus.Infof("showing GUI (%dx%d); %s", config.DisplayWidth, config.DisplayHeight, setupHint)
 	logrus.Infof("waiting for guest setup with agent version %q…", agent.AgentVersion)
-	graphicErr := inst.ShowGraphic(config.DefaultDisplayWidth, config.DefaultDisplayHeight)
+	graphicErr := inst.ShowGraphic(config.DisplayWidth, config.DisplayHeight)
 	cancel()
-
-	if err := inst.Shutdown(); err != nil {
-		logrus.Warnf("failed to stop baseline vm: %v", err)
-	}
-	// Wait for the VM to fully release disk files before Import's cleanup
-	// RemoveAll runs; otherwise an aborted import can leave ~/.machbox/vms/<uuid>.
-	select {
-	case <-inst.AlreadyShutdown():
-	case <-time.After(30 * time.Second):
-		logrus.Warn("timed out waiting for baseline VM to stop")
-	}
+	// Before Import's cleanup removes the baseline's files on failure.
+	stopVM(inst)
 
 	r := <-done
 	if graphicErr != nil && r.err == nil {
 		return nil, fmt.Errorf("show graphic: %w", graphicErr)
-	}
-	if r.info == nil && r.err == nil {
-		return nil, context.Canceled
 	}
 	return r.info, r.err
 }
@@ -232,21 +211,4 @@ func checkFeatures(r *agent.CheckReport) []string {
 		}
 	}
 	return agent.WithSIP(features, r.SIPDisabled)
-}
-
-// finalizeBaseline drops runs_* snapshot directories that older versions
-// created inside the baseline bundle (runs now live in assets.RunsDir).
-func finalizeBaseline(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("inspect baseline directory: %w", err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), "runs_") {
-			if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
-				return fmt.Errorf("remove stale snapshot %s: %w", entry.Name(), err)
-			}
-		}
-	}
-	return nil
 }

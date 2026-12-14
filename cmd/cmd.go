@@ -7,18 +7,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type logOptions struct {
-	level string
-	JSON  bool
-}
-
-type rootOptions struct {
-	log logOptions
-}
-
 func NewRootCommand(version string) *cobra.Command {
-	opts := &rootOptions{}
-
+	var log logger.Config
 	cmd := &cobra.Command{
 		Use:           "machbox",
 		Short:         "Run plugin workflows in macOS sandboxes for automated analysis and research",
@@ -29,21 +19,15 @@ func NewRootCommand(version string) *cobra.Command {
 		},
 
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			if err := logger.Init(&logger.Config{
-				Level: opts.log.level,
-				JSON:  opts.log.JSON}); err != nil {
+			if err := logger.Init(log); err != nil {
 				return err
 			}
 			return assets.Init()
 		},
 	}
-
 	cmd.SetVersionTemplate("{{.Name}} version {{.Version}}\n")
-
-	cmd.PersistentFlags().StringVar(&opts.log.level, "log-level",
-		"info", "log level: debug, info, warn, error")
-	cmd.PersistentFlags().BoolVar(&opts.log.JSON, "log-json",
-		false, "log as JSON (logs go to stderr)")
+	cmd.PersistentFlags().StringVar(&log.Level, "log-level", "info", "log level: debug, info, warn, error")
+	cmd.PersistentFlags().BoolVar(&log.JSON, "log-json", false, "log as JSON (logs go to stderr)")
 
 	cmd.AddCommand(
 		newVMCommand(),

@@ -162,6 +162,11 @@ func waitSession(ctx context.Context, g interface {
 	for {
 		info, err := g.Info(waitCtx)
 		if err == nil && info.ConsoleUser != "" {
+			// Steps run as this user, and the guest may lie: refuse anything
+			// but a user name.
+			if !agent.ValidUserName(info.ConsoleUser) {
+				return "", fmt.Errorf("guest console user %q is not a valid user name", info.ConsoleUser)
+			}
 			logrus.Infof("guest user %s logged in", info.ConsoleUser)
 			return info.ConsoleUser, nil
 		}

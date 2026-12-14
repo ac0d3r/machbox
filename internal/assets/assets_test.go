@@ -55,8 +55,8 @@ func TestExtractContentAddressed(t *testing.T) {
 		t.Error("unchanged image was rewritten")
 	}
 
-	// Leftovers from older layouts and interrupted extractions.
-	for _, n := range []string{"guest.dmg", "guest.dmg.sha256", ".guest-old.tmp", ".guest-fresh.tmp", "other.txt"} {
+	// Leftovers from interrupted extractions.
+	for _, n := range []string{".guest-old.tmp", ".guest-fresh.tmp", "other.txt"} {
 		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func TestExtractContentAddressed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// New content: new name, previous version and legacy files removed.
+	// New content: new name, previous version and stale temp files removed.
 	v2 := fstest.MapFS{"data/guest.dmg": {Data: []byte("v2")}}
 	p2, err := extractContentAddressed(v2, "data/guest.dmg", dir)
 	if err != nil {

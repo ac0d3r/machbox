@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	DefaultDisplayWidth         = int64(1920)
-	DefaultDisplayHeight        = int64(1200)
-	DefaultDisplayPixelsPerInch = int64(80)
+	// DisplayWidth and DisplayHeight size the guest display, in pixels.
+	DisplayWidth         = int64(1920)
+	DisplayHeight        = int64(1200)
+	displayPixelsPerInch = int64(80)
 
 	// NetworkNAT is vz NAT (vmnet): the system forwards the traffic.
 	NetworkNAT = "nat"
@@ -52,11 +53,10 @@ func (n Network) Gateway() bool {
 }
 
 type VMOptions struct {
-	DisplayWidth  int64
-	DisplayHeight int64
-	Disks         []StorageDisk
-	Shares        []ShareDir
-	Network       Network
+	// Disks are attached after the bundle's boot disk.
+	Disks   []StorageDisk
+	Shares  []ShareDir
+	Network Network
 }
 
 type ShareDir struct {
@@ -70,208 +70,127 @@ type StorageDisk struct {
 	ReadOnly bool
 }
 
-func NewMacVMConf(
-	bundle *Bundle,
-	opts *VMOptions,
-) (*vz.VirtualMachineConfiguration, error) {
-	if bundle == nil {
-		return nil, fmt.Errorf("bundle is nil")
-	}
-	if bundle.DiskPath == "" {
-		return nil, fmt.Errorf("bundle disk path is empty")
-	}
-
+// NewMacVMConf returns the configuration that boots bundle with opts.
+func NewMacVMConf(bundle *Bundle, opts VMOptions) (*vz.VirtualMachineConfiguration, error) {
 	pcfg, err := newPlatformConf(bundle)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create platform configuration: %w", err)
+		return nil, fmt.Errorf("create platform configuration: %w", err)
 	}
-
-	if opts == nil {
-		opts = &VMOptions{}
-	}
-
-	if opts.DisplayWidth <= 0 {
-		opts.DisplayWidth = DefaultDisplayWidth
-	}
-
-	if opts.DisplayHeight <= 0 {
-		opts.DisplayHeight = DefaultDisplayHeight
-	}
-
-	opts.Disks = normalizeDisks(
-		bundle.DiskPath,
-		opts.Disks)
-
 	bootloader, err := vz.NewMacOSBootLoader()
 	if err != nil {
 		return nil, fmt.Errorf("create macOS bootloader: %w", err)
 	}
-
-	vmcfg, err := vz.NewVirtualMachineConfiguration(
-		bootloader,
-		bundle.CPUCount,
-		bundle.MemorySize,
-	)
+	vmcfg, err := vz.NewVirtualMachineConfiguration(bootloader, bundle.CPUCount, bundle.MemorySize)
 	if err != nil {
 		return nil, fmt.Errorf("create virtual machine configuration: %w", err)
 	}
-
 	vmcfg.SetPlatformVirtualMachineConfiguration(pcfg)
 
-	if err := configureGraphics(vmcfg, opts.DisplayWidth, opts.DisplayHeight); err != nil {
+	if err := configureGraphics(vmcfg); err != nil {
 		return nil, err
 	}
-
-	if err := configureStorage(vmcfg, opts.Disks); err != nil {
+	// The boot disk first, writable.
+	if err := configureStorage(vmcfg, append([]StorageDisk{{Path: bundle.DiskPath}}, opts.Disks...)); err != nil {
 		return nil, err
 	}
-
 	if err := configurePointingDevices(vmcfg); err != nil {
 		return nil, err
 	}
-
 	if err := configureKeyboard(vmcfg); err != nil {
 		return nil, err
 	}
-
 	if err := configureEntropy(vmcfg); err != nil {
 		return nil, err
 	}
-
 	if err := configureVirtioSocket(vmcfg); err != nil {
 		return nil, err
 	}
-
 	if err := configureFileSystemDevice(vmcfg, opts.Shares); err != nil {
 		return nil, err
 	}
-
 	if err := configureNetwork(vmcfg, opts.Network); err != nil {
 		return nil, err
 	}
 
-	validated, err := vmcfg.Validate()
+	ok, err := vmcfg.Validate()
 	if err != nil {
 		return nil, fmt.Errorf("invalid virtual machine configuration: %w", err)
 	}
-	if !validated {
+	if !ok {
 		return nil, errors.New("invalid virtual machine configuration")
 	}
-
 	return vmcfg, nil
 }
 
-func configureGraphics(
-	vmcfg *vz.VirtualMachineConfiguration,
-	width, height int64,
-) error {
+func configureGraphics(vmcfg *vz.VirtualMachineConfiguration) error {
 	dev, err := vz.NewMacGraphicsDeviceConfiguration()
 	if err != nil {
 		return fmt.Errorf("create graphics device configuration: %w", err)
 	}
-
-	display, err := vz.NewMacGraphicsDisplayConfiguration(
-		width,
-		height,
-		DefaultDisplayPixelsPerInch,
-	)
+	display, err := vz.NewMacGraphicsDisplayConfiguration(DisplayWidth, DisplayHeight, displayPixelsPerInch)
 	if err != nil {
-		return fmt.Errorf("create graphics device configuration: %w", err)
+		return fmt.Errorf("create graphics display configuration: %w", err)
 	}
-
 	dev.SetDisplays(display)
-
-	vmcfg.SetGraphicsDevicesVirtualMachineConfiguration(
-		[]vz.GraphicsDeviceConfiguration{dev},
-	)
-
+	vmcfg.SetGraphicsDevicesVirtualMachineConfiguration([]vz.GraphicsDeviceConfiguration{dev})
 	return nil
 }
 
-func configureStorage(
-	vmcfg *vz.VirtualMachineConfiguration,
-	disks []StorageDisk,
-) error {
-	var devices []vz.StorageDeviceConfiguration
-
+func configureStorage(vmcfg *vz.VirtualMachineConfiguration, disks []StorageDisk) error {
+	devices := make([]vz.StorageDeviceConfiguration, 0, len(disks))
 	for _, d := range disks {
-		dick, err := vz.NewDiskImageStorageDeviceAttachment(d.Path, d.ReadOnly)
+		attachment, err := vz.NewDiskImageStorageDeviceAttachment(d.Path, d.ReadOnly)
 		if err != nil {
 			return fmt.Errorf("create disk attachment for %q: %w", d.Path, err)
 		}
-
-		block, err := vz.NewVirtioBlockDeviceConfiguration(dick)
+		block, err := vz.NewVirtioBlockDeviceConfiguration(attachment)
 		if err != nil {
 			return fmt.Errorf("create block device for %q: %w", d.Path, err)
 		}
-
 		devices = append(devices, block)
 	}
-
 	vmcfg.SetStorageDevicesVirtualMachineConfiguration(devices)
 	return nil
 }
 
-func configurePointingDevices(
-	vmcfg *vz.VirtualMachineConfiguration,
-) error {
+func configurePointingDevices(vmcfg *vz.VirtualMachineConfiguration) error {
 	usbPointer, err := vz.NewUSBScreenCoordinatePointingDeviceConfiguration()
 	if err != nil {
 		return fmt.Errorf("create USB pointing device configuration: %w", err)
 	}
-
 	devices := []vz.PointingDeviceConfiguration{usbPointer}
-
+	// Optional: not every macOS version offers it.
 	if trackpad, err := vz.NewMacTrackpadConfiguration(); err == nil {
 		devices = append(devices, trackpad)
 	}
-
 	vmcfg.SetPointingDevicesVirtualMachineConfiguration(devices)
 	return nil
 }
 
-func configureKeyboard(
-	vmcfg *vz.VirtualMachineConfiguration,
-) error {
+func configureKeyboard(vmcfg *vz.VirtualMachineConfiguration) error {
 	keyboard, err := vz.NewUSBKeyboardConfiguration()
 	if err != nil {
 		return fmt.Errorf("create USB keyboard configuration: %w", err)
 	}
-
-	vmcfg.SetKeyboardsVirtualMachineConfiguration(
-		[]vz.KeyboardConfiguration{keyboard},
-	)
-
+	vmcfg.SetKeyboardsVirtualMachineConfiguration([]vz.KeyboardConfiguration{keyboard})
 	return nil
 }
 
-func configureEntropy(
-	vmcfg *vz.VirtualMachineConfiguration,
-) error {
+func configureEntropy(vmcfg *vz.VirtualMachineConfiguration) error {
 	entropy, err := vz.NewVirtioEntropyDeviceConfiguration()
 	if err != nil {
 		return fmt.Errorf("create entropy device configuration: %w", err)
 	}
-
-	vmcfg.SetEntropyDevicesVirtualMachineConfiguration(
-		[]*vz.VirtioEntropyDeviceConfiguration{entropy},
-	)
-
+	vmcfg.SetEntropyDevicesVirtualMachineConfiguration([]*vz.VirtioEntropyDeviceConfiguration{entropy})
 	return nil
 }
 
-func configureVirtioSocket(
-	vmcfg *vz.VirtualMachineConfiguration,
-) error {
+func configureVirtioSocket(vmcfg *vz.VirtualMachineConfiguration) error {
 	socket, err := vz.NewVirtioSocketDeviceConfiguration()
 	if err != nil {
 		return fmt.Errorf("create virtio socket device configuration: %w", err)
 	}
-
-	vmcfg.SetSocketDevicesVirtualMachineConfiguration(
-		[]vz.SocketDeviceConfiguration{socket},
-	)
-
+	vmcfg.SetSocketDevicesVirtualMachineConfiguration([]vz.SocketDeviceConfiguration{socket})
 	return nil
 }
 
@@ -302,46 +221,40 @@ func configureFileSystemDevice(vmcfg *vz.VirtualMachineConfiguration, shares []S
 	return nil
 }
 
-func configureNetwork(
-	vmcfg *vz.VirtualMachineConfiguration,
-	cfg Network,
-) error {
-	if !cfg.Enable {
+func configureNetwork(vmcfg *vz.VirtualMachineConfiguration, n Network) error {
+	if !n.Enable {
 		return nil
 	}
-
-	devices := []*vz.VirtioNetworkDeviceConfiguration{}
-	var attachment vz.NetworkDeviceAttachment
-	var err error
-
-	switch cfg.Mode {
+	var (
+		attachment vz.NetworkDeviceAttachment
+		err        error
+	)
+	switch n.Mode {
 	case NetworkNAT:
 		if attachment, err = vz.NewNATNetworkDeviceAttachment(); err != nil {
 			return fmt.Errorf("create NAT network device attachment: %w", err)
 		}
 	case NetworkGateway:
-		if cfg.File == nil {
+		if n.File == nil {
 			return errors.New("gateway network needs a socket")
 		}
-		if attachment, err = vz.NewFileHandleNetworkDeviceAttachment(cfg.File); err != nil {
+		if attachment, err = vz.NewFileHandleNetworkDeviceAttachment(n.File); err != nil {
 			return fmt.Errorf("create file handle network device attachment: %w", err)
 		}
+	default:
+		return fmt.Errorf("unknown network %q", n.Mode)
 	}
 
-	if attachment != nil {
-		dev, err := vz.NewVirtioNetworkDeviceConfiguration(attachment)
-		if err != nil {
-			return fmt.Errorf("create virtio network device configuration: %w", err)
-		}
-		mac, err := appleMACAddress()
-		if err != nil {
-			return err
-		}
-		dev.SetMACAddress(mac)
-		devices = append(devices, dev)
+	dev, err := vz.NewVirtioNetworkDeviceConfiguration(attachment)
+	if err != nil {
+		return fmt.Errorf("create virtio network device configuration: %w", err)
 	}
-
-	vmcfg.SetNetworkDevicesVirtualMachineConfiguration(devices)
+	mac, err := appleMACAddress()
+	if err != nil {
+		return err
+	}
+	dev.SetMACAddress(mac)
+	vmcfg.SetNetworkDevicesVirtualMachineConfiguration([]*vz.VirtioNetworkDeviceConfiguration{dev})
 	return nil
 }
 
@@ -357,54 +270,4 @@ func appleMACAddress() (*vz.MACAddress, error) {
 		return nil, fmt.Errorf("create MAC address: %w", err)
 	}
 	return mac, nil
-}
-
-func normalizeDisks(
-	mainDisk string,
-	disks []StorageDisk,
-) []StorageDisk {
-	var normalized []StorageDisk
-
-	seen := make(map[string]struct{})
-	hasMainDisk := false
-
-	for _, d := range disks {
-		if d.Path == "" {
-			continue
-		}
-
-		if _, ok := seen[d.Path]; ok {
-			continue
-		}
-
-		seen[d.Path] = struct{}{}
-
-		// main system disk must always be writable
-		if d.Path == mainDisk {
-			hasMainDisk = true
-
-			normalized = append(normalized, StorageDisk{
-				Path:     d.Path,
-				ReadOnly: false,
-			})
-
-			continue
-		}
-
-		normalized = append(normalized, d)
-	}
-
-	if !hasMainDisk {
-		normalized = append(
-			[]StorageDisk{
-				{
-					Path:     mainDisk,
-					ReadOnly: false,
-				},
-			},
-			normalized...,
-		)
-	}
-
-	return normalized
 }

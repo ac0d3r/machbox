@@ -13,9 +13,8 @@ var ErrHelp = errors.New("help requested")
 
 // ParseArgs maps command-line arguments to input values. Inputs are given
 // as --name value or --name=value (booleans: --name alone, or followed by
-// true or false); positional
-// arguments fill the other inputs not set by name, in declaration order.
-// Defaults apply afterwards.
+// true or false); positional arguments fill the other inputs not set by
+// name, in declaration order. Defaults apply afterwards.
 func (wf *Workflow) ParseArgs(args []string) (map[string]string, error) {
 	values := map[string]string{}
 	var positional []string
@@ -75,12 +74,10 @@ func (wf *Workflow) ParseArgs(args []string) (map[string]string, error) {
 			}
 			continue
 		}
-		switch {
-		case in.Required:
+		if in.Required {
 			return nil, fmt.Errorf("missing required input %s", in.Name)
-		default:
-			values[in.Name] = in.Default
 		}
+		values[in.Name] = in.Default
 	}
 	return values, nil
 }

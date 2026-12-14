@@ -143,6 +143,8 @@ func (p *policy) refreshHostAddrs() {
 	if list == nil {
 		list = net.InterfaceAddrs
 	}
+	// Retried after hostAddrsTTL, not on every frame, if it fails.
+	p.refreshed = time.Now()
 	addrs, err := list()
 	if err != nil {
 		return // keep the last known set
@@ -153,5 +155,4 @@ func (p *policy) refreshHostAddrs() {
 			p.hostAddrs[pfx.Addr().Unmap()] = struct{}{}
 		}
 	}
-	p.refreshed = time.Now()
 }

@@ -60,7 +60,7 @@ func NewRun(baseline *db.VM) (r *Run, err error) {
 	}
 	defer baseLock.Close()
 
-	bundle, err := loadBundle(assets.VMPath(baseline.UUID))
+	bundle, err := config.LoadBundle(assets.VMPath(baseline.UUID))
 	if err != nil {
 		return nil, fmt.Errorf("load baseline %s: %w", baseline.UUID, err)
 	}
@@ -133,7 +133,7 @@ func (r *Run) VMConfig(opts config.VMOptions) (*vz.VirtualMachineConfiguration, 
 		Tag:      agent.ShareTag,
 		ReadOnly: true,
 	})
-	return config.NewMacVMConf(r.Config, &opts)
+	return config.NewMacVMConf(r.Config, opts)
 }
 
 // Close discards the snapshot and share. The VM must be stopped first.

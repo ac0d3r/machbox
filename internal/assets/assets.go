@@ -40,12 +40,11 @@ var (
 	runsDir    string
 	jobsDir    string
 	pluginsDir string
-
-	initOnce sync.Once
 )
 
 func init() {
-	appDir = resolveAppDir()
+	home, _ := os.UserHomeDir()
+	appDir = filepath.Join(home, appDirName)
 	dataDir = filepath.Join(appDir, dataDirName)
 	vmsDir = filepath.Join(appDir, vmsDirName)
 	runsDir = filepath.Join(appDir, runsDirName)
@@ -53,19 +52,8 @@ func init() {
 	pluginsDir = filepath.Join(appDir, pluginsDirName)
 }
 
-func resolveAppDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, appDirName)
-}
-
-func Init() (err error) {
-	initOnce.Do(func() {
-		err = doInit()
-	})
-	return
-}
-
-func doInit() error {
+// Init creates the application directories.
+func Init() error {
 	for _, dir := range []string{appDir, dataDir, vmsDir, runsDir, jobsDir, pluginsDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("create dir %s: %w", dir, err)
@@ -150,9 +138,7 @@ func removeOldExtractions(dir, stem, ext, keep string) {
 		switch {
 		case path == keep:
 			continue
-		case strings.HasPrefix(n, stem+"-") && strings.HasSuffix(n, ext),
-			// Layout used before content-addressed names.
-			n == stem+ext, n == stem+ext+".sha256":
+		case strings.HasPrefix(n, stem+"-") && strings.HasSuffix(n, ext):
 		case strings.HasPrefix(n, "."+stem+"-") && strings.HasSuffix(n, ".tmp"):
 			info, err := e.Info()
 			if err != nil || time.Since(info.ModTime()) < staleTempAge {
@@ -166,9 +152,6 @@ func removeOldExtractions(dir, stem, ext, keep string) {
 		}
 	}
 }
-
-// Dir returns the root application directory (~/.machbox).
-func AppDir() string { return appDir }
 
 // VMsDir returns the directory that holds imported VM baselines
 // (~/.machbox/vms). Each baseline lives in its own UUID-named subdirectory.

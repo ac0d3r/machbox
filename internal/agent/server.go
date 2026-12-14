@@ -22,8 +22,9 @@ const (
 	defaultTaskTimeout = 60 * time.Second
 	// After a task is killed, Wait gives up on its stdout/stderr pipes after
 	// this long; children it spawned (e.g. a sample's) may still hold them.
-	taskWaitDelay  = 2 * time.Second
-	maxRequestBody = 1 << 20
+	taskWaitDelay = 2 * time.Second
+	// maxBody caps a JSON body either side reads.
+	maxBody = 1 << 20
 )
 
 // Server is the guest-agent HTTP API.
@@ -328,7 +329,7 @@ func execErr(err error) string {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))

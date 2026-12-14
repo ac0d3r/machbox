@@ -2,7 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,10 +19,6 @@ const (
 
 	bundleConfigVersion = 1
 )
-
-// ErrNoBundleConfig is returned by LoadBundle when dir has no config.json
-// (e.g. a baseline imported before the machbox bundle format).
-var ErrNoBundleConfig = errors.New("bundle config not found")
 
 // Bundle describes a macOS VM on disk: the platform files Virtualization
 // framework needs, the boot disk, and the hardware to boot it with.
@@ -54,9 +49,6 @@ func LoadBundle(dir string) (*Bundle, error) {
 	// #nosec G304 -- dir is a managed baseline directory.
 	data, err := os.ReadFile(filepath.Join(dir, BundleConfigName))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w in %s", ErrNoBundleConfig, dir)
-		}
 		return nil, fmt.Errorf("read bundle config: %w", err)
 	}
 
@@ -157,11 +149,13 @@ func (b *Bundle) validate() error {
 			return err
 		}
 	}
-	if _, err := ValidateCPUCount(b.CPUCount); err != nil {
-		return fmt.Errorf("invalid CPU count %d: %w", b.CPUCount, err)
+	if lo, hi := vz.VirtualMachineConfigurationMinimumAllowedCPUCount(),
+		vz.VirtualMachineConfigurationMaximumAllowedCPUCount(); b.CPUCount < lo || b.CPUCount > hi {
+		return fmt.Errorf("CPU count %d is outside %d-%d", b.CPUCount, lo, hi)
 	}
-	if _, err := ValidateMemorySize(b.MemorySize); err != nil {
-		return fmt.Errorf("invalid memory size %d: %w", b.MemorySize, err)
+	if lo, hi := vz.VirtualMachineConfigurationMinimumAllowedMemorySize(),
+		vz.VirtualMachineConfigurationMaximumAllowedMemorySize(); b.MemorySize < lo || b.MemorySize > hi {
+		return fmt.Errorf("memory size %d is outside %d-%d bytes", b.MemorySize, lo, hi)
 	}
 	return nil
 }
@@ -171,11 +165,9 @@ func requireFile(path string) error {
 	if err != nil {
 		return fmt.Errorf("required file %q is missing or inaccessible: %w", path, err)
 	}
-
 	if stat.IsDir() {
 		return fmt.Errorf("required file %q is a directory", path)
 	}
-
 	return nil
 }
 
@@ -205,36 +197,4 @@ func newPlatformConf(b *Bundle) (*vz.MacPlatformConfiguration, error) {
 	}
 
 	return c, nil
-}
-
-// ValidateCPUCount validates the CPU count and returns the validated CPU count.
-// If the CPU count is less than the minimum allowed CPU count, the function returns the minimum allowed CPU count and an error.
-func ValidateCPUCount(cpuCount uint) (uint, error) {
-	maxAllowed := vz.VirtualMachineConfigurationMaximumAllowedCPUCount()
-	if cpuCount > maxAllowed {
-		return maxAllowed, fmt.Errorf("cpu count %d is greater than the maximum allowed cpu count %d", cpuCount, maxAllowed)
-	}
-
-	minAllowed := vz.VirtualMachineConfigurationMinimumAllowedCPUCount()
-	if cpuCount < minAllowed {
-		return minAllowed, fmt.Errorf("cpu count %d is less than the minimum allowed cpu count %d", cpuCount, minAllowed)
-	}
-
-	return cpuCount, nil
-}
-
-// ValidateMemorySize validates the memory size and returns the validated memory size.
-// If the memory size is less than the minimum allowed memory size, the function returns the minimum allowed memory size and an error.
-func ValidateMemorySize(memorySize uint64) (uint64, error) {
-	maxAllowed := vz.VirtualMachineConfigurationMaximumAllowedMemorySize()
-	if memorySize > maxAllowed {
-		return maxAllowed, fmt.Errorf("memory size %d is greater than the maximum allowed memory size %d", memorySize, maxAllowed)
-	}
-
-	minAllowed := vz.VirtualMachineConfigurationMinimumAllowedMemorySize()
-	if memorySize < minAllowed {
-		return minAllowed, fmt.Errorf("memory size %d is less than the minimum allowed memory size %d", memorySize, minAllowed)
-	}
-
-	return memorySize, nil
 }

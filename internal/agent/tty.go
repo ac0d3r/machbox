@@ -552,7 +552,7 @@ func (c *Client) ExecTTY(ctx context.Context, req *TTYRequest) (io.ReadWriteClos
 	if err != nil {
 		return nil, err
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+pathTTY, strings.NewReader(string(body)))
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+pathTTY, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
