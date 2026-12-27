@@ -284,7 +284,7 @@ With `all`, the LAN is reachable only if the app machbox runs in (Terminal, an I
 
 On the gateway itself (192.168.127.1), under every policy, the guest reaches only DHCP, DNS and the [proxies](#proxies), if any. DNS answers the proxies' names itself; with `none` it answers no other name, so no query reaches the host's resolver (a way out, by DNS tunnelling); otherwise the host's resolver answers, so with `public` internal names resolve but their addresses stay unreachable. IPv6 is not routed. Refused frames are dropped silently, so a refused connection times out in the guest rather than failing fast; each refused unicast destination is logged once (up to 64); multicast and broadcast, routine OS chatter, are dropped without a log.
 
-With `--pcap`, every frame, refused ones included, goes to `network.pcap` in the job directory, written by the host, never pulled from the guest. The file is capped at 1 GiB: later frames still pass but are not captured, and machbox logs how many.
+With `--pcap`, every frame, refused ones included, goes to `network.pcap` in the job directory, written by the host, never pulled from the guest. Frames reach the file within a second, so a crash loses little. The file is capped at 1 GiB: later frames still pass but are not captured, and machbox logs how many.
 
 `testdata/plugins/demo`'s `network` and `ai` workflows check a real guest: their `probe` step records what each URL returned (`probe.jsonl`).
 

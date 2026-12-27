@@ -20,6 +20,9 @@ const (
 // and must not fill the host's disk.
 const maxCaptureSize = 1 << 30
 
+// captureFlushDelay bounds what a crash loses of the capture.
+const captureFlushDelay = time.Second
+
 // pcapWriter writes Ethernet frames in libpcap format, until the file would
 // exceed max bytes. A nil writer drops them.
 type pcapWriter struct {
@@ -27,6 +30,8 @@ type pcapWriter struct {
 	f   *os.File
 	w   *bufio.Writer
 	err error
+	// flushing is set while a flush is due; closed once f is.
+	flushing, closed bool
 
 	max     int64
 	size    int64
@@ -83,6 +88,19 @@ func (p *pcapWriter) write(frame []byte) {
 	if _, p.err = p.w.Write(hdr[:]); p.err == nil {
 		_, p.err = p.w.Write(frame[:n])
 	}
+	if !p.flushing {
+		p.flushing = true
+		time.AfterFunc(captureFlushDelay, p.flush)
+	}
+}
+
+func (p *pcapWriter) flush() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.flushing = false
+	if p.err == nil && !p.closed {
+		p.err = p.w.Flush()
+	}
 }
 
 func (p *pcapWriter) Close() error {
@@ -94,6 +112,7 @@ func (p *pcapWriter) Close() error {
 	if p.dropped > 0 {
 		logrus.Warnf("network capture is incomplete: %d later frames not captured", p.dropped)
 	}
+	p.closed = true
 	if p.err == nil {
 		p.err = p.w.Flush()
 	}

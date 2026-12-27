@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // A full capture ends with a whole frame, and stays closed: a smaller frame
@@ -41,5 +42,33 @@ func TestPcapCap(t *testing.T) {
 	}
 	if len(data) != 0 {
 		t.Errorf("%d bytes after the last frame", len(data))
+	}
+}
+
+// Frames reach the file soon, not only on Close, which a crash skips.
+func TestPcapFlushes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "network.pcap")
+	p, err := newPcapWriter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	for i := range 2 { // again after the first flush
+		p.write(make([]byte, 100))
+		want := int64(24 + (i+1)*(16+100))
+		deadline := time.Now().Add(captureFlushDelay + 5*time.Second)
+		for {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() == want {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("file holds %d bytes, want %d", info.Size(), want)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 }
