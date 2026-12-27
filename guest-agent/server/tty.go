@@ -37,9 +37,9 @@ const (
 
 // handleTTY runs a command as a user on a new pseudo-terminal: what an
 // interactive session needs (the agent's own tasks have no terminal). The
-// host asks with an HTTP upgrade carrying a agent.TTYRequest; after the 101 the
-// connection carries frames until the command exits (agent.FrameExit) or the host
-// goes away (the session's processes are hung up, then killed).
+// host asks with an HTTP upgrade carrying an agent.TTYRequest; after the 101
+// the connection carries frames until the command exits (agent.FrameExit) or
+// the host goes away (the session's processes are hung up, then killed).
 func (s *Server) handleTTY(w http.ResponseWriter, r *http.Request) {
 	if !strings.EqualFold(r.Header.Get("Upgrade"), agent.UpgradeTTY) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("want Upgrade: %s", agent.UpgradeTTY))

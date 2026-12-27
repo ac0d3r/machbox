@@ -126,11 +126,11 @@ func getRecord(uuid string) (*Baseline, error) {
 }
 
 func findByName(name string) ([]Baseline, error) {
-	vms, err := List()
+	baselines, err := List()
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(vms, func(b Baseline) bool { return b.Name != name }), nil
+	return slices.DeleteFunc(baselines, func(b Baseline) bool { return b.Name != name }), nil
 }
 
 // List returns every recorded baseline, oldest first.
@@ -142,7 +142,7 @@ func List() ([]Baseline, error) {
 	if err != nil {
 		return nil, err
 	}
-	var vms []Baseline
+	var baselines []Baseline
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
@@ -154,15 +154,15 @@ func List() ([]Baseline, error) {
 		if err != nil {
 			return nil, err
 		}
-		vms = append(vms, *b)
+		baselines = append(baselines, *b)
 	}
-	slices.SortFunc(vms, func(a, b Baseline) int {
+	slices.SortFunc(baselines, func(a, b Baseline) int {
 		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
 			return c
 		}
 		return strings.Compare(a.UUID, b.UUID)
 	})
-	return vms, nil
+	return baselines, nil
 }
 
 // nameFree fails with ErrNameTaken if a baseline other than uuid ("" for

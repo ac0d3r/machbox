@@ -70,7 +70,8 @@ func TestProxyAuth(t *testing.T) {
 		if rec.Code != http.StatusOK || got == nil {
 			t.Fatalf("%s: status %d", tt.name, rec.Code)
 		}
-		if want := "/api" + strings.SplitN(tt.target, "?", 2)[0]; got.URL.Path != want {
+		path, _, _ := strings.Cut(tt.target, "?")
+		if want := "/api" + path; got.URL.Path != want {
 			t.Errorf("%s: path %s, want %s", tt.name, got.URL.Path, want)
 		}
 		if got.Host != base.Host {

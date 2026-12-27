@@ -9,13 +9,13 @@ import (
 )
 
 // DialAgent connects to the guest agent.
-func (i *Machine) DialAgent(ctx context.Context) (net.Conn, error) {
-	c, err := i.connectVsock(ctx, agent.DefaultVsockPort)
+func (m *Machine) DialAgent(ctx context.Context) (net.Conn, error) {
+	c, err := m.connectVsock(ctx, agent.DefaultVsockPort)
 	if err != nil {
 		return nil, err
 	}
-	if i.wrap != nil {
-		c = i.wrap(c)
+	if m.wrap != nil {
+		c = m.wrap(c)
 	}
 	return c, nil
 }
@@ -23,15 +23,15 @@ func (i *Machine) DialAgent(ctx context.Context) (net.Conn, error) {
 // connectVsock dials the guest agent AF_VSOCK listener (host → guest) via
 // Virtualization.framework. Calls are serialized for the lifetime of each
 // Connect: overlapping Connects during ShowGraphic have SIGTRAPed.
-func (i *Machine) connectVsock(ctx context.Context, port uint32) (net.Conn, error) {
-	i.vsockMu.Lock()
-	defer i.vsockMu.Unlock()
+func (m *Machine) connectVsock(ctx context.Context, port uint32) (net.Conn, error) {
+	m.vsockMu.Lock()
+	defer m.vsockMu.Unlock()
 
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("connect to guest port %d: %w", port, err)
 	}
 
-	devices := i.vm.SocketDevices()
+	devices := m.vm.SocketDevices()
 	if len(devices) == 0 {
 		return nil, fmt.Errorf("no virtio socket device available")
 	}

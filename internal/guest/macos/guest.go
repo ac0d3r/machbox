@@ -24,7 +24,7 @@ var _ platform.GuestOS = Guest{}
 // ImportBaseline clones the VirtualBuddy bundle src. It keeps only what
 // machbox boots from; VirtualBuddy metadata stays behind.
 func (Guest) ImportBaseline(src, dir string) error {
-	bundle, err := DecodeVBVM(src)
+	bundle, err := decodeVBVM(src)
 	if err != nil {
 		return err
 	}

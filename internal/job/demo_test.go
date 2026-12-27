@@ -129,12 +129,16 @@ func probe(t *testing.T, workflow string, args ...string) []probeResult {
 	}
 	defer f.Close()
 	var rs []probeResult
-	for sc := bufio.NewScanner(f); sc.Scan(); {
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
 		var r probeResult
 		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
 			t.Fatalf("%v: %s", err, sc.Bytes())
 		}
 		rs = append(rs, r)
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return rs
 }

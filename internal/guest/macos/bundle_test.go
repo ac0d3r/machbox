@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"testing"
 )
 
@@ -53,12 +53,12 @@ func listDir(t *testing.T, dir string) []string {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 
 func TestImportKeepsOnlyBundleFiles(t *testing.T) {
-	src, err := DecodeVBVM(writeVBVM(t, "Boot"))
+	src, err := decodeVBVM(writeVBVM(t, "Boot"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestImportKeepsOnlyBundleFiles(t *testing.T) {
 	}
 
 	want := []string{AuxiliaryStorageName, DiskName, HardwareModelName, MachineIdentifierName, BundleConfigName}
-	sort.Strings(want)
+	slices.Sort(want)
 	if got := listDir(t, dir); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("baseline files = %v, want %v", got, want)
 	}
@@ -100,7 +100,7 @@ func TestLoadBundleWithoutConfig(t *testing.T) {
 }
 
 func TestSnapshotClonesWithoutMutatingBaseline(t *testing.T) {
-	src, err := DecodeVBVM(writeVBVM(t, "Disk"))
+	src, err := decodeVBVM(writeVBVM(t, "Disk"))
 	if err != nil {
 		t.Fatal(err)
 	}

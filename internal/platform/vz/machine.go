@@ -16,7 +16,7 @@ import (
 )
 
 // stateCheckInterval bounds how late a stop is noticed if its state
-// notification is dropped.
+// notification is dropped or none can be had.
 const stateCheckInterval = time.Second
 
 // Machine is a VM on Virtualization.framework.
@@ -27,9 +27,8 @@ type Machine struct {
 
 	vsockMu sync.Mutex // serializes host→guest Connect
 
-	stateWatchOnce sync.Once
-	shutdownOnce   sync.Once
-	shutdownCh     chan struct{}
+	shutdownOnce sync.Once
+	shutdownCh   chan struct{}
 
 	letSleep func() // set once started
 }
@@ -55,20 +54,14 @@ func NewMachine(cfg Config, opts platform.VMOptions) (*Machine, error) {
 	}, nil
 }
 
-func (i *Machine) startStateWatcher() {
-	i.stateWatchOnce.Do(func() {
-		go i.handleStateChanges()
-	})
-}
-
-func (i *Machine) handleStateChanges() {
+func (m *Machine) handleStateChanges() {
 	ch := make(chan vz.VirtualMachineState, 4)
-	stop, err := i.vm.StateChangedNotify(ch)
+	stop, err := m.vm.StateChangedNotify(ch)
 	if err != nil {
-		logrus.Warnf("watch VM state: %v", err)
-		return
+		logrus.Warnf("watch VM state, polling only: %v", err)
+	} else {
+		defer stop()
 	}
-	defer stop()
 
 	// Runs until the VM stops, also after the caller's context is cancelled:
 	// callers stop the VM then and wait on AlreadyShutdown.
@@ -77,9 +70,9 @@ func (i *Machine) handleStateChanges() {
 	for {
 		// Notifications may be dropped or stale, so State() is authoritative;
 		// checking it first also covers a stop before registration.
-		if i.vm.State() == vz.VirtualMachineStateStopped {
+		if m.vm.State() == vz.VirtualMachineStateStopped {
 			logrus.Debug("VM stopped")
-			i.setShutdownState()
+			m.setShutdownState()
 			return
 		}
 
@@ -93,21 +86,21 @@ func (i *Machine) handleStateChanges() {
 	}
 }
 
-func (i *Machine) Start() error {
-	if err := i.vm.Start(); err != nil {
+func (m *Machine) Start() error {
+	if err := m.vm.Start(); err != nil {
 		return fmt.Errorf("start VM: %w", err)
 	}
-	i.letSleep = keepAwake()
-	i.startStateWatcher()
+	m.letSleep = keepAwake()
+	go m.handleStateChanges()
 	return nil
 }
 
-func (i *Machine) ShowGraphic() error {
-	if i.display == nil {
+func (m *Machine) ShowGraphic() error {
+	if m.display == nil {
 		return errors.New("the VM has no display")
 	}
-	w, h := fitWindow(float64(i.display.Width), float64(i.display.Height))
-	if err := i.vm.StartGraphicApplication(
+	w, h := fitWindow(float64(m.display.Width), float64(m.display.Height))
+	if err := m.vm.StartGraphicApplication(
 		w,
 		h,
 		vz.WithWindowTitle("machbox"),
@@ -118,24 +111,24 @@ func (i *Machine) ShowGraphic() error {
 	return nil
 }
 
-func (i *Machine) setShutdownState() {
-	i.shutdownOnce.Do(func() {
-		close(i.shutdownCh)
-		if i.letSleep != nil {
-			i.letSleep()
+func (m *Machine) setShutdownState() {
+	m.shutdownOnce.Do(func() {
+		close(m.shutdownCh)
+		if m.letSleep != nil {
+			m.letSleep()
 		}
 	})
 }
 
-func (i *Machine) Shutdown() error {
-	if i.vm.State() == vz.VirtualMachineStateStopped {
-		i.setShutdownState()
+func (m *Machine) Shutdown() error {
+	if m.vm.State() == vz.VirtualMachineStateStopped {
+		m.setShutdownState()
 		return nil
 	}
 	logrus.Debug("Stopping VM")
-	return i.vm.Stop()
+	return m.vm.Stop()
 }
 
-func (i *Machine) AlreadyShutdown() <-chan struct{} {
-	return i.shutdownCh
+func (m *Machine) AlreadyShutdown() <-chan struct{} {
+	return m.shutdownCh
 }

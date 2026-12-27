@@ -130,15 +130,8 @@ func Start(opts Options) (_ *Gateway, err error) {
 			logrus.Warnf("network gateway: %v", err)
 		}
 	}()
-	g.wg.Add(2)
-	go func() {
-		defer g.wg.Done()
-		g.forward(g.guest, g.relay, p)
-	}()
-	go func() {
-		defer g.wg.Done()
-		g.forward(g.relay, g.guest, nil)
-	}()
+	g.wg.Go(func() { g.forward(g.guest, g.relay, p) })
+	g.wg.Go(func() { g.forward(g.relay, g.guest, nil) })
 	return g, nil
 }
 

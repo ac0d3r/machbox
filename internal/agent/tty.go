@@ -59,10 +59,8 @@ func WriteFrame(w io.Writer, typ byte, payload []byte) error {
 	}
 	hdr := [5]byte{typ}
 	binary.BigEndian.PutUint32(hdr[1:], uint32(len(payload))) // #nosec G115 -- bounded by MaxFrame
-	if _, err := w.Write(append(hdr[:], payload...)); err != nil {
-		return err
-	}
-	return nil
+	_, err := w.Write(append(hdr[:], payload...))
+	return err
 }
 
 // ReadFrame reads one frame written by WriteFrame into buf, which must hold

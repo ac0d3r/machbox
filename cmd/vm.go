@@ -54,11 +54,11 @@ func newVMListCommand() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			vms, err := baseline.List()
+			baselines, err := baseline.List()
 			if err != nil {
 				return err
 			}
-			return printBaselines(cmd.OutOrStdout(), vms...)
+			return printBaselines(cmd.OutOrStdout(), baselines...)
 		},
 	}
 }
@@ -151,18 +151,18 @@ func newVMRemoveCommand() *cobra.Command {
 }
 
 // printBaselines prints baselines as a table, the format of vm list.
-func printBaselines(out io.Writer, vms ...baseline.Baseline) error {
+func printBaselines(out io.Writer, baselines ...baseline.Baseline) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "UUID\tNAME\tOS\tAGENT\tFEATURES\tCREATED")
-	for i := range vms {
-		v := &vms[i]
+	for i := range baselines {
+		b := &baselines[i]
 		features := "-"
-		if len(v.Features) > 0 {
-			features = strings.Join(v.Features, ",")
+		if len(b.Features) > 0 {
+			features = strings.Join(b.Features, ",")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			v.UUID, v.Name, formatOS(v.OSName, v.OSVersion, v.OSBuild),
-			v.AgentVersion, features, v.CreatedAt.Format(time.RFC3339))
+			b.UUID, b.Name, formatOS(b.OSName, b.OSVersion, b.OSBuild),
+			b.AgentVersion, features, b.CreatedAt.Format(time.RFC3339))
 	}
 	return w.Flush()
 }

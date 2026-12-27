@@ -21,8 +21,7 @@ it before changing runs, the guest agent, the network or the plugin contract.
   Code specific to a guest system goes in `internal/guest/<system>` (host side)
   or `guest-agent/<system>` (in the guest). What only runs in the guest stays in
   `guest-agent`; `internal/agent` is the protocol and the host's client.
-  Elsewhere, use `platform.Machine`
-  and `Baseline.Guest`.
+  Elsewhere, use `platform.Machine` and `Baseline.Guest`.
 
 ## Trust boundaries: keep these invariants
 

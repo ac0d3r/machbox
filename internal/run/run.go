@@ -32,7 +32,7 @@ const (
 // Run is a disposable boot of a baseline. Everything it owns lives under one
 // directory (~/.machbox/runs/<id>/):
 //
-//	vm/     snapshot of the baseline's writable files
+//	vm/     snapshot of the baseline's files
 //	share/  host directory exposed read-only to the guest (agent.ShareTag)
 //
 // The directory holds an exclusive flock for the run's lifetime. Close
@@ -48,7 +48,7 @@ type Run struct {
 
 // New sweeps stale runs, then snapshots base into a new run directory.
 func New(base *baseline.Baseline) (r *Run, err error) {
-	SweepRuns()
+	sweepRuns()
 
 	guest, err := base.Guest()
 	if err != nil {
@@ -145,8 +145,8 @@ func (r *Run) Close() error {
 	return nil
 }
 
-// SweepRuns removes run directories whose owning process has exited.
-func SweepRuns() {
+// sweepRuns removes run directories whose owning process has exited.
+func sweepRuns() {
 	entries, err := os.ReadDir(assets.RunsDir())
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {

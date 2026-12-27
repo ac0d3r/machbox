@@ -53,8 +53,7 @@ func (s *Session) WaitLogin(ctx context.Context) (string, error) {
 type GuestFunc func(ctx context.Context, s *Session) error
 
 // Boot starts the run's snapshot, waits for a compatible guest agent and
-// calls fn. The VM is stopped once fn returns or ctx is cancelled. The host
-// does not idle-sleep meanwhile.
+// calls fn. The VM is stopped once fn returns or ctx is cancelled.
 func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	// Main thread is pinned in main(); do not UnlockOSThread.
 	ctx, cancel := context.WithCancel(ctx)
@@ -67,11 +66,11 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	// Boot only returns after the VM has stopped (or the stop timed out).
 	defer stopNetwork()
 
-	inst, err := r.guest.NewMachine(filepath.Join(r.dir, runSnapshotDir), r.vmOptions(network))
+	m, err := r.guest.NewMachine(filepath.Join(r.dir, runSnapshotDir), r.vmOptions(network))
 	if err != nil {
 		return fmt.Errorf("create vm: %w", err)
 	}
-	if err := inst.Start(); err != nil {
+	if err := m.Start(); err != nil {
 		return fmt.Errorf("start vm: %w", err)
 	}
 	logrus.Info("VM started")
@@ -81,7 +80,7 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	go func() {
 		select {
 		case <-ctx.Done():
-		case <-inst.AlreadyShutdown():
+		case <-m.AlreadyShutdown():
 			stoppedEarly.Store(true)
 			cancel()
 		}
@@ -91,14 +90,14 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer platform.Stop(inst)
-		runErr = r.withGuest(ctx, inst, fn)
+		defer platform.Stop(m)
+		runErr = r.withGuest(ctx, m, fn)
 	}()
 
 	var graphicErr error
 	if opts.GUI {
 		// Returns when the window is closed or the VM stops.
-		graphicErr = inst.ShowGraphic()
+		graphicErr = m.ShowGraphic()
 		cancel()
 	}
 	<-done
@@ -113,7 +112,7 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	return runErr
 }
 
-// startNetwork starts the host gateway when n needs one and returns the
+// startNetwork starts the host gateway when opts need one and returns the
 // network for the VM configuration. stop closes the gateway, flushing the
 // capture; call it once the VM has stopped.
 func startNetwork(opts BootOptions) (_ platform.Network, stop func(), err error) {
@@ -137,11 +136,11 @@ func startNetwork(opts BootOptions) (_ platform.Network, stop func(), err error)
 	}, nil
 }
 
-func (r *Run) withGuest(ctx context.Context, inst platform.Machine, fn GuestFunc) error {
+func (r *Run) withGuest(ctx context.Context, m platform.Machine, fn GuestFunc) error {
 	waitCtx, waitCancel := context.WithTimeout(ctx, bootTimeout)
 	defer waitCancel()
 
-	client, info, err := agent.WaitReady(waitCtx, inst.DialAgent, time.Second)
+	client, info, err := agent.WaitReady(waitCtx, m.DialAgent, time.Second)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			return fmt.Errorf("timed out after %s waiting for the guest agent", bootTimeout)

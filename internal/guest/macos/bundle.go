@@ -25,7 +25,7 @@ const (
 // framework needs, the boot disk, and the hardware to boot it with.
 //
 // A machbox baseline is a directory holding exactly the files named by the
-// constants above. Importers (see DecodeVBVM) produce a Bundle that points
+// constants above. Importers (see decodeVBVM) produce a Bundle that points
 // at foreign files; Snapshot turns it into a baseline.
 type Bundle struct {
 	AuxiliaryStoragePath  string

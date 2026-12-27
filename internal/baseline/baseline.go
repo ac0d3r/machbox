@@ -63,18 +63,13 @@ func Import(ctx context.Context, opts ImportOptions) (b *Baseline, err error) {
 		return nil, err
 	}
 
-	dir := dirOf(id)
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create baseline directory: %w", err)
+	dir, err := newDir(id)
+	if err != nil {
+		return nil, err
 	}
 	defer func() {
-		if err == nil {
-			return
-		}
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			logrus.Warnf("failed to remove incomplete baseline %s: %v", dir, rmErr)
-		} else {
-			logrus.Infof("removed incomplete baseline %s", id)
+		if err != nil {
+			removeIncomplete(dir)
 		}
 	}()
 
@@ -102,6 +97,24 @@ func Import(ctx context.Context, opts ImportOptions) (b *Baseline, err error) {
 
 	logrus.Infof("baseline %s is ready", id)
 	return b, nil
+}
+
+// newDir makes the directory of the new baseline id.
+func newDir(id string) (string, error) {
+	dir := dirOf(id)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create baseline directory: %w", err)
+	}
+	return dir, nil
+}
+
+// removeIncomplete removes the directory of a baseline that was not recorded.
+func removeIncomplete(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		logrus.Warnf("failed to remove incomplete baseline %s: %v", dir, err)
+		return
+	}
+	logrus.Infof("removed incomplete baseline %s", dir)
 }
 
 // Guest returns the guest system the baseline runs.
@@ -216,16 +229,13 @@ func Duplicate(identifier, newName string) (_ *Baseline, err error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := dirOf(id)
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create baseline directory: %w", err)
+	dir, err := newDir(id)
+	if err != nil {
+		return nil, err
 	}
 	defer func() {
-		if err == nil {
-			return
-		}
-		if rmErr := os.RemoveAll(dir); rmErr != nil {
-			logrus.Warnf("failed to remove incomplete baseline %s: %v", dir, rmErr)
+		if err != nil {
+			removeIncomplete(dir)
 		}
 	}()
 	if err := src.Snapshot(dir); err != nil {
@@ -345,14 +355,14 @@ func Resolve(identifier string) (*Baseline, error) {
 		}
 	}
 
-	vms, err := findByName(identifier)
+	baselines, err := findByName(identifier)
 	if err != nil {
 		return nil, err
 	}
-	if len(vms) == 0 {
+	if len(baselines) == 0 {
 		return nil, notFound
 	}
-	return &vms[0], nil
+	return &baselines[0], nil
 }
 
 func newUUID() (string, error) {

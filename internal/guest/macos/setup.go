@@ -46,21 +46,21 @@ func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, erro
 		return nil, err
 	}
 
-	inst, err := newMachine(bundle, platform.VMOptions{
+	m, err := newMachine(bundle, platform.VMOptions{
 		Disks:   []platform.StorageDisk{{Path: guestDMG, ReadOnly: true}},
 		Network: platform.Network{Enable: true, Mode: platform.NetworkNAT},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create vm: %w", err)
 	}
-	if err := inst.Start(); err != nil {
+	if err := m.Start(); err != nil {
 		return nil, fmt.Errorf("start vm: %w", err)
 	}
 	logrus.Info("VM started successfully")
 
 	type outcome struct {
-		info *platform.SetupResult
-		err  error
+		res *platform.SetupResult
+		err error
 	}
 	done := make(chan outcome, 1)
 
@@ -76,7 +76,7 @@ func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, erro
 		case <-time.After(2 * time.Second):
 		}
 
-		info, err := watchGuest(waitCtx, inst, func() {
+		res, err := watchGuest(waitCtx, m, func() {
 			logrus.Info("setup checks passed — close the VM window to finish")
 		})
 		if err != nil {
@@ -89,27 +89,27 @@ func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, erro
 			done <- outcome{err: err}
 			return
 		}
-		done <- outcome{info: info}
+		done <- outcome{res: res}
 	}()
 
 	logrus.Infof("showing GUI (%dx%d); %s", displayWidth, displayHeight, setupHint)
 	logrus.Infof("waiting for guest setup with agent version %q…", agent.AgentVersion)
-	graphicErr := inst.ShowGraphic()
+	graphicErr := m.ShowGraphic()
 	cancel()
 	// Before Import's cleanup removes the baseline's files on failure.
-	platform.Stop(inst)
+	platform.Stop(m)
 
 	r := <-done
 	if graphicErr != nil && r.err == nil {
 		return nil, fmt.Errorf("show graphic: %w", graphicErr)
 	}
-	return r.info, r.err
+	return r.res, r.err
 }
 
 // watchGuest checks the guest until ctx ends and returns the last result
 // that was ready; an error if none was. ready is called the first time one is.
-func watchGuest(ctx context.Context, inst platform.Machine, ready func()) (*platform.SetupResult, error) {
-	c := agent.NewClient(inst.DialAgent)
+func watchGuest(ctx context.Context, m platform.Machine, ready func()) (*platform.SetupResult, error) {
+	c := agent.NewClient(m.DialAgent)
 	var latest *platform.SetupResult
 	lastWaiting, lastFeatures := "", ""
 	for {

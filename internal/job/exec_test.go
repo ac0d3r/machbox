@@ -3,6 +3,8 @@ package job
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -105,12 +107,12 @@ func TestExecuteWorkflow(t *testing.T) {
 	assertFile(t, filepath.Join(j.Dir, "outputs", "out", "report.json"),
 		`{"name":"Sample.bin"}`+"\n"+`{"partial":true}`+"\n")
 	assertFile(t, filepath.Join(j.Dir, "logs", "static.log"), "static on "+filepath.Join(wd.SharePath, "inputs", "sample", "Sample.bin")+" (none)\n")
-	if _, err := os.Stat(filepath.Join(wd.WorkPath, "inputs")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(wd.WorkPath, "inputs")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("inputs copied into the workdir: %v", err)
 	}
 	assertFile(t, filepath.Join(j.Dir, "logs", "slow.log"), "slow\n")
 	assertFile(t, filepath.Join(j.Dir, "logs", "cleanup.log"), "cleanup in "+wd.WorkPath+" after failed skipped\n")
-	if _, err := os.Stat(filepath.Join(j.Dir, "logs", "after.log")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(j.Dir, "logs", "after.log")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("skipped step has a log: %v", err)
 	}
 	if got, _ := os.ReadFile(sample); string(got) != "MZ" {
