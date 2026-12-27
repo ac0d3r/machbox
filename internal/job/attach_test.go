@@ -179,9 +179,11 @@ workflows:
 type ttyStub struct {
 	*agent.Client
 	stream *stuckStream
+	opened func() // called once the session is open
 }
 
 func (g ttyStub) ExecTTY(context.Context, *agent.TTYRequest) (io.ReadWriteCloser, error) {
+	g.opened()
 	return g.stream, nil
 }
 
@@ -202,8 +204,12 @@ workflows:
 	_, tty := keyboard(t)
 	sessionIn = tty
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(300*time.Millisecond, cancel)
-	g := ttyStub{Client: c, stream: &stuckStream{closed: make(chan struct{})}}
+	defer cancel()
+	g := ttyStub{
+		Client: c,
+		stream: &stuckStream{closed: make(chan struct{})},
+		opened: func() { time.AfterFunc(100*time.Millisecond, cancel) },
+	}
 	if err := j.execute(ctx, g, wd, nil); err != nil {
 		t.Errorf("execute = %v, want the steps' result (nil)", err)
 	}
