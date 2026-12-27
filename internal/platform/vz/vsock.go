@@ -1,4 +1,4 @@
-package macos
+package vz
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"net"
 
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/platform/macos/flow"
+	"github.com/ac0d3r/machbox/internal/platform/vz/flow"
 )
 
 // DialAgent connects to the guest agent, with the flow control its listener

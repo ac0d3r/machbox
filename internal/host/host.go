@@ -4,8 +4,8 @@ package host
 
 import (
 	"github.com/ac0d3r/machbox/internal/platform"
-	"github.com/ac0d3r/machbox/internal/platform/macos"
+	"github.com/ac0d3r/machbox/internal/platform/vz"
 )
 
 // Platform is the host's platform.
-var Platform platform.Platform = macos.Platform{}
+var Platform platform.Platform = vz.Platform{}

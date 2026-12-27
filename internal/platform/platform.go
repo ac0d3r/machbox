@@ -1,6 +1,6 @@
 // Package platform is what machbox needs from the host's hypervisor and
 // operating system, and from the guests it runs there. Everything specific
-// to one platform is in its own package below this one (macos); the rest of
+// to one platform is in its own package below this one (vz); the rest of
 // machbox uses host.Platform.
 package platform
 

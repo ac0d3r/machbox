@@ -1,5 +1,5 @@
 // Package macos is the guest agent's part that is specific to macOS guests.
-// Its host side is internal/platform/macos.
+// Its host side is internal/platform/vz.
 package macos
 
 import (
@@ -15,7 +15,7 @@ import (
 	"syscall"
 
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/platform/macos/flow"
+	"github.com/ac0d3r/machbox/internal/platform/vz/flow"
 	"github.com/ac0d3r/machbox/internal/vsock"
 )
 

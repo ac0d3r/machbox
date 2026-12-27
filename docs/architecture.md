@@ -15,7 +15,7 @@ flowchart LR
         direction TB
         CLI["CLI<br>cmd"]
         Job["jobs<br>internal/job"]
-        Run["runs and boot<br>internal/vm · internal/platform/macos"]
+        Run["runs and boot<br>internal/vm · internal/platform/vz"]
         GW["network gateway<br>internal/gateway"]
         Store[("~/.machbox<br>vms · runs · jobs · plugins")]
     end
@@ -335,15 +335,15 @@ machbox does not configure the guest's clients: point them at the `host` in the 
 
 ## Packages
 
-Everything specific to macOS is in `internal/platform/macos` (host) and `guest-agent/macos` (guest). The rest of machbox reaches the host's side through the `platform.Platform` interface, and only `internal/host` names the platform. One exception: the agent's `tty_darwin.go`, a user's shell and temporary directory and watching a process exit, stays in `internal/agent`, whose tests need it.
+Everything specific to macOS is in `internal/platform/vz` (host) and `guest-agent/macos` (guest). The rest of machbox reaches the host's side through the `platform.Platform` interface, and only `internal/host` names the platform. One exception: the agent's `tty_darwin.go`, a user's shell and temporary directory and watching a process exit, stays in `internal/agent`, whose tests need it.
 
 | Package | Role |
 |---------|------|
 | `cmd` | CLI: `vm import/list/rename/duplicate/setup/remove`, `plugin install/list/update/remove`, `run`, `job prune` |
 | `internal/vm` | baseline lifecycle (import, setup, duplicate, resolve), disposable runs |
 | `internal/platform` | what machbox needs of a platform (`Platform`, `Machine`), network and boot options |
-| `internal/platform/macos` | `Virtualization.framework` VMs and their window, baseline bundle format, VirtualBuddy import, setup, APFS clones, quarantine, the wait for the guest's login |
-| `internal/platform/macos/flow` | flow control both ends of a macOS guest's vsock need |
+| `internal/platform/vz` | `Virtualization.framework` VMs and their window, baseline bundle format, VirtualBuddy import, setup, APFS clones, quarantine, the wait for the guest's login |
+| `internal/platform/vz/flow` | flow control both ends of a macOS guest's vsock need |
 | `internal/host` | selects the platform |
 | `internal/gateway` | `--network gateway`: gvisor-tap-vsock stack, egress policy, DNS, pcap capture, proxies |
 | `internal/vsock` | guest-side AF_VSOCK listener, for the host only |

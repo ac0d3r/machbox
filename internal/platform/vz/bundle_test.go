@@ -1,4 +1,4 @@
-package macos
+package vz
 
 import (
 	"errors"

@@ -1,7 +1,7 @@
-// Package macos runs macOS guests on a Mac: Apple's Virtualization.framework,
+// Package vz runs macOS guests on a Mac: Apple's Virtualization.framework,
 // APFS clones, baselines imported from VirtualBuddy and set up in a window.
 // Its guest side is guest-agent/macos.
-package macos
+package vz
 
 import (
 	"fmt"
