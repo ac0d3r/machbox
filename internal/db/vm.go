@@ -36,11 +36,17 @@ var (
 // root returns the directory holding baselines; tests point it elsewhere.
 var root = assets.VMsDir
 
+// GuestMacOS is the GuestOS of a macOS baseline.
+const GuestMacOS = "macos"
+
 type VM struct {
 	UUID string `json:"uuid"`
 	// Name is unique: baselines are looked up by name.
 	Name string `json:"name"`
 
+	// GuestOS selects the code that boots the baseline (host.Guest); "" is
+	// GuestMacOS. OSName is only what the guest calls itself.
+	GuestOS   string `json:"guest_os,omitempty"`
 	OSName    string `json:"os_name"`
 	OSVersion string `json:"os_version"`
 	OSBuild   string `json:"os_build"`

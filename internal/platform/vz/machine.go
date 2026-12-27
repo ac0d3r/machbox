@@ -1,7 +1,9 @@
 package vz
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"time"
 
@@ -15,9 +17,11 @@ import (
 // notification is dropped.
 const stateCheckInterval = time.Second
 
-// machine is a VM on Virtualization.framework.
-type machine struct {
-	vm *vz.VirtualMachine
+// Machine is a VM on Virtualization.framework.
+type Machine struct {
+	vm      *vz.VirtualMachine
+	display *Display
+	wrap    func(net.Conn) net.Conn
 
 	vsockMu sync.Mutex // serializes host→guest Connect
 
@@ -26,29 +30,34 @@ type machine struct {
 	shutdownCh     chan struct{}
 }
 
-func newMachine(bundle *Bundle, opts platform.VMOptions) (*machine, error) {
-	cfg, err := newVMConfig(bundle, opts)
+var _ platform.Machine = (*Machine)(nil)
+
+// NewMachine returns the VM that boots cfg with opts.
+func NewMachine(cfg Config, opts platform.VMOptions) (*Machine, error) {
+	vmcfg, err := newVMConfig(cfg, opts)
 	if err != nil {
 		return nil, fmt.Errorf("create vm configuration: %w", err)
 	}
-	vm, err := vz.NewVirtualMachine(cfg)
+	vm, err := vz.NewVirtualMachine(vmcfg)
 	if err != nil {
 		return nil, fmt.Errorf("create virtual machine: %w", err)
 	}
 
-	return &machine{
+	return &Machine{
 		vm:         vm,
+		display:    cfg.Display,
+		wrap:       cfg.WrapAgentConn,
 		shutdownCh: make(chan struct{}),
 	}, nil
 }
 
-func (i *machine) startStateWatcher() {
+func (i *Machine) startStateWatcher() {
 	i.stateWatchOnce.Do(func() {
 		go i.handleStateChanges()
 	})
 }
 
-func (i *machine) handleStateChanges() {
+func (i *Machine) handleStateChanges() {
 	ch := make(chan vz.VirtualMachineState, 4)
 	stop, err := i.vm.StateChangedNotify(ch)
 	if err != nil {
@@ -80,7 +89,7 @@ func (i *machine) handleStateChanges() {
 	}
 }
 
-func (i *machine) Start() error {
+func (i *Machine) Start() error {
 	if err := i.vm.Start(); err != nil {
 		return fmt.Errorf("start VM: %w", err)
 	}
@@ -88,8 +97,11 @@ func (i *machine) Start() error {
 	return nil
 }
 
-func (i *machine) ShowGraphic() error {
-	w, h := fitWindow(float64(displayWidth), float64(displayHeight))
+func (i *Machine) ShowGraphic() error {
+	if i.display == nil {
+		return errors.New("the VM has no display")
+	}
+	w, h := fitWindow(float64(i.display.Width), float64(i.display.Height))
 	if err := i.vm.StartGraphicApplication(
 		w,
 		h,
@@ -101,13 +113,13 @@ func (i *machine) ShowGraphic() error {
 	return nil
 }
 
-func (i *machine) setShutdownState() {
+func (i *Machine) setShutdownState() {
 	i.shutdownOnce.Do(func() {
 		close(i.shutdownCh)
 	})
 }
 
-func (i *machine) Shutdown() error {
+func (i *Machine) Shutdown() error {
 	if i.vm.State() == vz.VirtualMachineStateStopped {
 		i.setShutdownState()
 		return nil
@@ -116,6 +128,6 @@ func (i *machine) Shutdown() error {
 	return i.vm.Stop()
 }
 
-func (i *machine) AlreadyShutdown() <-chan struct{} {
+func (i *Machine) AlreadyShutdown() <-chan struct{} {
 	return i.shutdownCh
 }

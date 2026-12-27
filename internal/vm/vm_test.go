@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ac0d3r/machbox/internal/platform/vz"
+	"github.com/ac0d3r/machbox/internal/guest/macos"
 )
 
 func writeBaseline(t *testing.T) string {
@@ -18,8 +18,8 @@ func writeBaseline(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
-		vz.AuxiliaryStorageName, vz.HardwareModelName,
-		vz.MachineIdentifierName, vz.DiskName,
+		macos.AuxiliaryStorageName, macos.HardwareModelName,
+		macos.MachineIdentifierName, macos.DiskName,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
 			t.Fatal(err)
@@ -29,7 +29,7 @@ func writeBaseline(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, vz.BundleConfigName), cfg, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, macos.BundleConfigName), cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -38,11 +38,11 @@ func writeBaseline(t *testing.T) string {
 func TestCloneBaselineIsIndependent(t *testing.T) {
 	src := writeBaseline(t)
 	dst := filepath.Join(t.TempDir(), "dst")
-	if err := cloneBaseline(src, dst); err != nil {
+	if err := cloneBaseline(macos.Guest{}, src, dst); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := vz.LoadBundle(dst)
+	got, err := macos.LoadBundle(dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,15 +50,15 @@ func TestCloneBaselineIsIndependent(t *testing.T) {
 		t.Errorf("hardware = %d cpu, %d bytes", got.CPUCount, got.MemorySize)
 	}
 	id, err := os.ReadFile(got.MachineIdentifierPath)
-	if err != nil || string(id) != vz.MachineIdentifierName {
+	if err != nil || string(id) != macos.MachineIdentifierName {
 		t.Errorf("machine identifier = %q, %v", id, err)
 	}
 
 	if err := os.WriteFile(got.DiskPath, []byte("changed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	disk, err := os.ReadFile(filepath.Join(src, vz.DiskName))
-	if err != nil || string(disk) != vz.DiskName {
+	disk, err := os.ReadFile(filepath.Join(src, macos.DiskName))
+	if err != nil || string(disk) != macos.DiskName {
 		t.Errorf("source disk = %q, %v", disk, err)
 	}
 }
@@ -70,7 +70,7 @@ func TestCloneBaselineRefusesLockedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "dst")
-	err = cloneBaseline(src, dst)
+	err = cloneBaseline(macos.Guest{}, src, dst)
 	if err == nil || !strings.Contains(err.Error(), "in use") {
 		t.Fatalf("err = %v", err)
 	}
@@ -81,7 +81,7 @@ func TestCloneBaselineRefusesLockedSource(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := cloneBaseline(src, dst); err != nil {
+	if err := cloneBaseline(macos.Guest{}, src, dst); err != nil {
 		t.Errorf("after unlock: %v", err)
 	}
 }
@@ -117,11 +117,11 @@ func TestBaselineLocks(t *testing.T) {
 
 func TestCloneBaselineRemovesPartialClone(t *testing.T) {
 	src := writeBaseline(t)
-	if err := os.Remove(filepath.Join(src, vz.DiskName)); err != nil {
+	if err := os.Remove(filepath.Join(src, macos.DiskName)); err != nil {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "dst")
-	if err := cloneBaseline(src, dst); err == nil {
+	if err := cloneBaseline(macos.Guest{}, src, dst); err == nil {
 		t.Fatal("expected an error")
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {

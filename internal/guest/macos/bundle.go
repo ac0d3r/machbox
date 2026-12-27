@@ -1,10 +1,12 @@
-package vz
+package macos
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	vzhost "github.com/ac0d3r/machbox/internal/platform/vz"
 
 	vz "github.com/Code-Hex/vz/v4"
 )
@@ -124,7 +126,7 @@ func (b *Bundle) files() []struct{ src, dst string } {
 
 func (b *Bundle) cloneInto(dir string) (*Bundle, error) {
 	for _, f := range b.files() {
-		if err := cloneFile(f.src, filepath.Join(dir, f.dst)); err != nil {
+		if err := vzhost.Clone(f.src, filepath.Join(dir, f.dst)); err != nil {
 			return nil, err
 		}
 	}
@@ -176,32 +178,4 @@ func requireFile(path string) error {
 		return fmt.Errorf("required file %q is a directory", path)
 	}
 	return nil
-}
-
-func newPlatformConf(b *Bundle) (*vz.MacPlatformConfiguration, error) {
-	storage, err := vz.NewMacAuxiliaryStorage(b.AuxiliaryStoragePath)
-	if err != nil {
-		return nil, fmt.Errorf("create Mac auxiliary storage from %q: %w", b.AuxiliaryStoragePath, err)
-	}
-
-	hardware, err := vz.NewMacHardwareModelWithDataPath(b.HardwareModelPath)
-	if err != nil {
-		return nil, fmt.Errorf("create Mac hardware model from %q: %w", b.HardwareModelPath, err)
-	}
-
-	mid, err := vz.NewMacMachineIdentifierWithDataPath(b.MachineIdentifierPath)
-	if err != nil {
-		return nil, fmt.Errorf("create Mac machine identifier from %q: %w", b.MachineIdentifierPath, err)
-	}
-
-	c, err := vz.NewMacPlatformConfiguration(
-		vz.WithMacAuxiliaryStorage(storage),
-		vz.WithMacHardwareModel(hardware),
-		vz.WithMacMachineIdentifier(mid),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create Mac platform configuration: %w", err)
-	}
-
-	return c, nil
 }

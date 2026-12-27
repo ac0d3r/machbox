@@ -1,4 +1,4 @@
-package vz
+package macos
 
 import (
 	"context"
@@ -31,7 +31,7 @@ const setupHint = "run Machbox Setup from the MachboxGuest volume in the VM wind
 // that was ready, so what the user sets up after that counts too. SIP may be
 // in either state; plugins that need it disabled say so in their requirements.
 // The caller holds the baseline's exclusive lock until it has saved the result.
-func (Platform) Setup(ctx context.Context, dir string, purpose platform.SetupPurpose) (*platform.SetupResult, error) {
+func (Guest) Setup(ctx context.Context, dir string, purpose platform.SetupPurpose) (*platform.SetupResult, error) {
 	// Main thread is pinned in main(); do not UnlockOSThread.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -113,7 +113,7 @@ func (Platform) Setup(ctx context.Context, dir string, purpose platform.SetupPur
 
 // watchGuest checks the guest until ctx ends and returns the last result
 // that was ready; an error if none was. ready is called the first time one is.
-func watchGuest(ctx context.Context, inst *machine, ready func()) (*platform.SetupResult, error) {
+func watchGuest(ctx context.Context, inst platform.Machine, ready func()) (*platform.SetupResult, error) {
 	c := agent.NewClient(inst.DialAgent)
 	var latest *platform.SetupResult
 	lastWaiting, lastFeatures := "", ""

@@ -16,8 +16,10 @@ it before changing runs, the guest agent, the network or the plugin contract.
   need a run against a baseline: the demo plugin in `testdata/` has workflows
   for that.
 
-- Code specific to macOS goes in `internal/platform/vz` (host) or
-  `guest-agent/macos` (guest); elsewhere, use `host.Platform`.
+- Code specific to the host goes in `internal/platform/vz`; code specific to a
+  guest system goes in `internal/guest/<system>` (host side) or
+  `guest-agent/<system>` (in the guest). Elsewhere, use `host.Platform` and
+  `host.Guest`.
 
 ## Trust boundaries: keep these invariants
 

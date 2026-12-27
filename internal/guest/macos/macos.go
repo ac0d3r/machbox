@@ -1,7 +1,7 @@
-// Package vz runs macOS guests on a Mac: Apple's Virtualization.framework,
-// APFS clones, baselines imported from VirtualBuddy and set up in a window.
-// Its guest side is guest-agent/macos.
-package vz
+// Package macos is macOS as a guest: baselines imported from VirtualBuddy and
+// set up in a window, and what booting and using them takes. Its guest side
+// is guest-agent/macos.
+package macos
 
 import (
 	"fmt"
@@ -9,14 +9,14 @@ import (
 	"github.com/ac0d3r/machbox/internal/platform"
 )
 
-// Platform implements platform.Platform.
-type Platform struct{}
+// Guest implements platform.GuestOS.
+type Guest struct{}
 
-var _ platform.Platform = Platform{}
+var _ platform.GuestOS = Guest{}
 
 // ImportBaseline clones the VirtualBuddy bundle src. It keeps only what
 // machbox boots from; VirtualBuddy metadata stays behind.
-func (Platform) ImportBaseline(src, dir string) error {
+func (Guest) ImportBaseline(src, dir string) error {
 	bundle, err := DecodeVBVM(src)
 	if err != nil {
 		return err
@@ -25,8 +25,8 @@ func (Platform) ImportBaseline(src, dir string) error {
 	return err
 }
 
-// CloneBaseline implements platform.Platform.
-func (Platform) CloneBaseline(src, dst string) error {
+// CloneBaseline implements platform.GuestOS.
+func (Guest) CloneBaseline(src, dst string) error {
 	bundle, err := LoadBundle(src)
 	if err != nil {
 		return fmt.Errorf("load baseline bundle: %w", err)
@@ -35,8 +35,8 @@ func (Platform) CloneBaseline(src, dst string) error {
 	return err
 }
 
-// Snapshot implements platform.Platform. A snapshot is a bundle too.
-func (Platform) Snapshot(baseline, dir string) error {
+// Snapshot implements platform.GuestOS. A snapshot is a bundle too.
+func (Guest) Snapshot(baseline, dir string) error {
 	bundle, err := LoadBundle(baseline)
 	if err != nil {
 		return fmt.Errorf("load baseline bundle: %w", err)
@@ -45,8 +45,8 @@ func (Platform) Snapshot(baseline, dir string) error {
 	return err
 }
 
-// NewMachine implements platform.Platform.
-func (Platform) NewMachine(dir string, opts platform.VMOptions) (platform.Machine, error) {
+// NewMachine implements platform.GuestOS.
+func (Guest) NewMachine(dir string, opts platform.VMOptions) (platform.Machine, error) {
 	bundle, err := LoadBundle(dir)
 	if err != nil {
 		return nil, fmt.Errorf("load bundle: %w", err)

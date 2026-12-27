@@ -1,4 +1,4 @@
-package vz
+package macos
 
 import (
 	"slices"

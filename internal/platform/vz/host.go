@@ -1,3 +1,5 @@
+// Package vz is a Mac as the host: VMs on Apple's Virtualization.framework,
+// APFS clones, quarantine. It knows no guest system; internal/guest does.
 package vz
 
 import (
@@ -10,9 +12,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ac0d3r/machbox/internal/platform"
+
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
 )
+
+// Platform implements platform.Platform.
+type Platform struct{}
+
+var _ platform.Platform = Platform{}
 
 // KeepAwake implements platform.Platform with caffeinate.
 func (Platform) KeepAwake() func() {

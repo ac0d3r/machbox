@@ -1,7 +1,7 @@
-// Package platform is what machbox needs from the host's hypervisor and
-// operating system, and from the guests it runs there. Everything specific
-// to one platform is in its own package below this one (vz); the rest of
-// machbox uses host.Platform.
+// Package platform is what machbox needs from the host (Platform, Machine)
+// and from the systems it runs as guests there (GuestOS). Hosts are in
+// packages below this one (vz), guest systems in internal/guest; the rest of
+// machbox gets them from package host.
 package platform
 
 import (
@@ -16,9 +16,23 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Platform is one kind of host and the guests it runs. A baseline is a
-// directory whose files only its platform knows.
+// Platform is one kind of host.
 type Platform interface {
+	// CloneFile makes name, which must not exist, in dst from the open
+	// file in, sharing its blocks, with mode perm and nothing else a copy
+	// would not carry. On error, nothing is left and the caller copies.
+	CloneFile(in *os.File, dst *os.Root, name string, perm os.FileMode) error
+	// MarkUntrusted marks a file that came from a guest, so the host's
+	// system treats it with care.
+	MarkUntrusted(path string) error
+	// KeepAwake keeps the host from idle-sleeping, which would pause the
+	// guest, until the returned func is called or machbox exits.
+	KeepAwake() func()
+}
+
+// GuestOS is one system machbox runs as a guest. A baseline is a directory
+// whose files only its system knows.
+type GuestOS interface {
 	// ImportBaseline makes the baseline dir, which must not exist, from the
 	// VM at src, which it never modifies.
 	ImportBaseline(src, dir string) error
@@ -38,17 +52,6 @@ type Platform interface {
 	// WaitSession waits until the booted guest is ready for a job's steps,
 	// and returns the user its terminal sessions run as.
 	WaitSession(ctx context.Context, g Guest) (string, error)
-
-	// CloneFile makes name, which must not exist, in dst from the open
-	// file in, sharing its blocks, with mode perm and nothing else a copy
-	// would not carry. On error, nothing is left and the caller copies.
-	CloneFile(in *os.File, dst *os.Root, name string, perm os.FileMode) error
-	// MarkUntrusted marks a file that came from a guest, so the host's
-	// system treats it with care.
-	MarkUntrusted(path string) error
-	// KeepAwake keeps the host from idle-sleeping, which would pause the
-	// guest, until the returned func is called or machbox exits.
-	KeepAwake() func()
 }
 
 // Guest is what WaitSession asks of a booted guest: agent.Client.

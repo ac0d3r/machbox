@@ -55,7 +55,11 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 	if err != nil {
 		return nil, err
 	}
-	if err := host.Platform.CheckBaseline(baseline); err != nil {
+	guest, err := host.Guest(baseline)
+	if err != nil {
+		return nil, err
+	}
+	if err := guest.CheckBaseline(baseline); err != nil {
 		return nil, err
 	}
 	j, err := New(p, wf, inputs, baseline)
@@ -66,12 +70,12 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 	j.gui = opts.Boot.GUI
 	logrus.Infof("job %s: %s/%s on baseline %s (%s)", j.ID, p.Name, wf.Name, baseline.Name, baseline.UUID)
 
-	err = j.run(ctx, baseline, opts)
+	err = j.run(ctx, guest, baseline, opts)
 	j.finish(err)
 	return j, err
 }
 
-func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
+func (j *Job) run(ctx context.Context, guest platform.GuestOS, baseline *db.VM, opts Options) error {
 	r, err := vm.NewRun(baseline)
 	if err != nil {
 		return err
@@ -96,7 +100,7 @@ func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
 		if err := j.workflow.Requires.Check(info.OSVersion, live); err != nil {
 			return fmt.Errorf("guest does not meet the workflow's requirements: %w", err)
 		}
-		user, err := host.Platform.WaitSession(ctx, c)
+		user, err := guest.WaitSession(ctx, c)
 		if err != nil {
 			return err
 		}

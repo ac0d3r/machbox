@@ -51,6 +51,12 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	if err != nil {
 		return nil, err
 	}
+	// VirtualBuddy runs only macOS.
+	vm = &db.VM{UUID: id, Name: name, GuestOS: db.GuestMacOS}
+	guest, err := host.Guest(vm)
+	if err != nil {
+		return nil, err
+	}
 
 	dir := assets.VMPath(id)
 	defer func() {
@@ -65,7 +71,7 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	}()
 
 	logrus.Infof("importing baseline %q from %s", name, src)
-	if err = host.Platform.ImportBaseline(src, dir); err != nil {
+	if err = guest.ImportBaseline(src, dir); err != nil {
 		return nil, fmt.Errorf("import vm bundle: %w", err)
 	}
 	lock, err := lockBaseline(dir)
@@ -76,20 +82,12 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	// but setup expects its caller to hold the lock.
 	defer lock.Close()
 
-	res, err := host.Platform.Setup(ctx, dir, platform.PurposeImport)
+	res, err := guest.Setup(ctx, dir, platform.PurposeImport)
 	if err != nil {
 		return nil, fmt.Errorf("import %s failed: %w", id, err)
 	}
 
-	vm = &db.VM{
-		UUID:         id,
-		Name:         name,
-		OSName:       res.Info.OSName,
-		OSVersion:    res.Info.OSVersion,
-		OSBuild:      res.Info.BuildVersion,
-		AgentVersion: res.Info.AgentVersion,
-		Features:     res.Features,
-	}
+	applySetup(vm, res)
 	if err = db.CreateVM(vm); err != nil {
 		return nil, fmt.Errorf("save baseline: %w", err)
 	}
@@ -98,11 +96,24 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	return vm, nil
 }
 
+// applySetup records what setup found in vm.
+func applySetup(vm *db.VM, res *platform.SetupResult) {
+	vm.OSName = res.Info.OSName
+	vm.OSVersion = res.Info.OSVersion
+	vm.OSBuild = res.Info.BuildVersion
+	vm.AgentVersion = res.Info.AgentVersion
+	vm.Features = res.Features
+}
+
 // Reconfigure boots an imported baseline with the current guest.dmg attached
 // so the user can run Machbox Setup, then refreshes guest metadata in its
 // record. The on-disk baseline is kept on failure.
 func Reconfigure(ctx context.Context, identifier string) (*db.VM, error) {
 	vm, err := Resolve(identifier)
+	if err != nil {
+		return nil, err
+	}
+	guest, err := host.Guest(vm)
 	if err != nil {
 		return nil, err
 	}
@@ -119,18 +130,12 @@ func Reconfigure(ctx context.Context, identifier string) (*db.VM, error) {
 	defer lock.Close()
 
 	logrus.Infof("configuring baseline %s (%s)", vm.Name, vm.UUID)
-	res, err := host.Platform.Setup(ctx, dir, platform.PurposeReconfigure)
+	res, err := guest.Setup(ctx, dir, platform.PurposeReconfigure)
 	if err != nil {
 		return nil, fmt.Errorf("setup of %s failed: %w", vm.UUID, err)
 	}
 
-	vm, err = db.UpdateVM(vm.UUID, func(vm *db.VM) {
-		vm.OSName = res.Info.OSName
-		vm.OSVersion = res.Info.OSVersion
-		vm.OSBuild = res.Info.BuildVersion
-		vm.AgentVersion = res.Info.AgentVersion
-		vm.Features = res.Features
-	})
+	vm, err = db.UpdateVM(vm.UUID, func(vm *db.VM) { applySetup(vm, res) })
 	if err != nil {
 		return nil, fmt.Errorf("save baseline after setup: %w", err)
 	}
@@ -151,6 +156,10 @@ func Duplicate(identifier, newName string) (*db.VM, error) {
 	if err != nil {
 		return nil, err
 	}
+	guest, err := host.Guest(src)
+	if err != nil {
+		return nil, err
+	}
 	if err := db.NameFree(newName, ""); err != nil {
 		return nil, err
 	}
@@ -160,7 +169,7 @@ func Duplicate(identifier, newName string) (*db.VM, error) {
 		return nil, err
 	}
 	dir := assets.VMPath(id)
-	if err := cloneBaseline(assets.VMPath(src.UUID), dir); err != nil {
+	if err := cloneBaseline(guest, assets.VMPath(src.UUID), dir); err != nil {
 		return nil, fmt.Errorf("duplicate %s: %w", src.UUID, err)
 	}
 
@@ -179,16 +188,16 @@ func Duplicate(identifier, newName string) (*db.VM, error) {
 	return &dup, nil
 }
 
-// cloneBaseline clones the baseline at src to dst, which must not exist. It
+// cloneBaseline clones the baseline of guest at src to dst, which must not exist. It
 // holds src's shared lock: a baseline being configured is mid-write.
-func cloneBaseline(src, dst string) (err error) {
+func cloneBaseline(guest platform.GuestOS, src, dst string) (err error) {
 	lock, err := readLockBaseline(src)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
 
-	if err := host.Platform.CloneBaseline(src, dst); err != nil {
+	if err := guest.CloneBaseline(src, dst); err != nil {
 		if rmErr := os.RemoveAll(dst); rmErr != nil {
 			logrus.Warnf("failed to remove incomplete baseline %s: %v", dst, rmErr)
 		}

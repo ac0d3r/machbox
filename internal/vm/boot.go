@@ -49,7 +49,7 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	// Boot only returns after the VM has stopped (or the stop timed out).
 	defer stopNetwork()
 
-	inst, err := host.Platform.NewMachine(filepath.Join(r.dir, runSnapshotDir), r.vmOptions(network))
+	inst, err := r.guest.NewMachine(filepath.Join(r.dir, runSnapshotDir), r.vmOptions(network))
 	if err != nil {
 		return fmt.Errorf("create vm: %w", err)
 	}

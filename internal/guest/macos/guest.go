@@ -1,4 +1,4 @@
-package vz
+package macos
 
 import (
 	"context"
@@ -21,7 +21,7 @@ var sessionPoll = 2 * time.Second
 // WaitSession waits until a user is logged in at the guest console with
 // their desktop up. The agent starts before that; baselines log in
 // automatically, so samples get a real GUI session.
-func (Platform) WaitSession(ctx context.Context, g platform.Guest) (string, error) {
+func (Guest) WaitSession(ctx context.Context, g platform.Guest) (string, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, sessionTimeout)
 	defer cancel()
 	logrus.Info("waiting for the guest user session")
@@ -51,7 +51,7 @@ func (Platform) WaitSession(ctx context.Context, g platform.Guest) (string, erro
 // CheckBaseline fails before boot when the guest could not read the
 // share, which every job uses for the plugin's files: with SIP on, TCC keeps
 // it from an agent without Full Disk Access.
-func (Platform) CheckBaseline(b *db.VM) error {
+func (Guest) CheckBaseline(b *db.VM) error {
 	if slices.Contains(b.Features, agent.FeatureSIPDisabled) || slices.Contains(b.Features, agent.FeatureFullDiskAccess) {
 		return nil
 	}

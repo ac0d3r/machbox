@@ -41,13 +41,19 @@ const (
 type Run struct {
 	Baseline *db.VM
 
-	dir  string
-	lock *os.File
+	guest platform.GuestOS
+	dir   string
+	lock  *os.File
 }
 
 // NewRun sweeps stale runs, then snapshots baseline into a new run directory.
 func NewRun(baseline *db.VM) (r *Run, err error) {
 	SweepRuns()
+
+	guest, err := host.Guest(baseline)
+	if err != nil {
+		return nil, err
+	}
 
 	// Only while the snapshot is taken: never of a baseline being set up,
 	// and never torn by one starting midway, file by file.
@@ -61,7 +67,7 @@ func NewRun(baseline *db.VM) (r *Run, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("create run directory: %w", err)
 	}
-	r = &Run{Baseline: baseline, dir: dir}
+	r = &Run{Baseline: baseline, guest: guest, dir: dir}
 	defer func() {
 		if err != nil {
 			_ = r.Close()
@@ -76,7 +82,7 @@ func NewRun(baseline *db.VM) (r *Run, err error) {
 	if err = os.Mkdir(snapDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create snapshot directory: %w", err)
 	}
-	if err = host.Platform.Snapshot(assets.VMPath(baseline.UUID), snapDir); err != nil {
+	if err = guest.Snapshot(assets.VMPath(baseline.UUID), snapDir); err != nil {
 		return nil, fmt.Errorf("snapshot baseline %s: %w", baseline.UUID, err)
 	}
 
