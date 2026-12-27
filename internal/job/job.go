@@ -124,19 +124,17 @@ func create(dir string, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string
 	}
 
 	j := &Job{
-		Dir: dir,
-		Record: Record{
-			ID:            filepath.Base(dir),
-			Plugin:        p.Name,
-			PluginVersion: p.Version,
-			Workflow:      wf.Name,
-			Inputs:        resolved,
-			Baseline:      BaselineRecord{UUID: baseline.UUID, Name: baseline.Name},
-			Status:        StatusRunning,
-			StartedAt:     time.Now(),
-		},
-		plugin:   p,
-		workflow: wf,
+		Dir:           dir,
+		ID:            filepath.Base(dir),
+		Plugin:        p.Name,
+		PluginVersion: p.Version,
+		Workflow:      wf.Name,
+		Inputs:        resolved,
+		Baseline:      BaselineRecord{UUID: baseline.UUID, Name: baseline.Name},
+		Status:        StatusRunning,
+		StartedAt:     time.Now(),
+		plugin:        p,
+		workflow:      wf,
 	}
 	j.Steps = make([]*StepRecord, 0, len(wf.Steps)) // [] in job.json, not null
 	for _, st := range wf.Steps {

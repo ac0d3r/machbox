@@ -321,8 +321,7 @@ func lookPath(name, pathEnv string) (string, error) {
 }
 
 func execErr(err error) string {
-	var eerr *exec.ExitError
-	if errors.As(err, &eerr) {
+	if eerr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return fmt.Sprintf("%s (stderr: %s)", err.Error(), strings.TrimSpace(string(eerr.Stderr)))
 	}
 	return err.Error()

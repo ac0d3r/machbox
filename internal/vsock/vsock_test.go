@@ -53,8 +53,7 @@ func TestKeepAliveRequestsOverFileConn(t *testing.T) {
 	ln := &oneConnListener{c: make(chan net.Conn, 1), done: make(chan struct{})}
 	ln.c <- server
 	srv := &agent.Server{Info: func() (agent.GuestInfo, error) { return agent.GuestInfo{}, nil }}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go func() { _ = srv.Serve(ctx, ln) }()
 
 	// machbox's own client does not keep connections alive; a default
