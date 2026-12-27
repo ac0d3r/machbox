@@ -1,3 +1,5 @@
+// Package assets holds the ~/.machbox layout and the guest disk image embedded
+// in the binary.
 package assets
 
 import (
@@ -18,43 +20,19 @@ import (
 //go:embed data
 var dataFS embed.FS
 
-const (
-	appDirName = ".machbox"
+// Temp files from an interrupted extraction are removed once older than
+// this, so a concurrent extraction in progress is left alone.
+const staleTempAge = 10 * time.Minute
 
-	vmsDirName     = "vms"
-	runsDirName    = "runs"
-	jobsDirName    = "jobs"
-	pluginsDirName = "plugins"
-	dataDirName    = "data"
-	guestDMGName   = "guest.dmg"
-
-	// Temp files from an interrupted extraction are removed once older
-	// than this, so a concurrent extraction in progress is left alone.
-	staleTempAge = 10 * time.Minute
-)
-
-var (
-	appDir     string
-	dataDir    string
-	vmsDir     string
-	runsDir    string
-	jobsDir    string
-	pluginsDir string
-)
-
-func init() {
+// appDir is ~/.machbox.
+var appDir = func() string {
 	home, _ := os.UserHomeDir()
-	appDir = filepath.Join(home, appDirName)
-	dataDir = filepath.Join(appDir, dataDirName)
-	vmsDir = filepath.Join(appDir, vmsDirName)
-	runsDir = filepath.Join(appDir, runsDirName)
-	jobsDir = filepath.Join(appDir, jobsDirName)
-	pluginsDir = filepath.Join(appDir, pluginsDirName)
-}
+	return filepath.Join(home, ".machbox")
+}()
 
 // Init creates the application directories.
 func Init() error {
-	for _, dir := range []string{appDir, dataDir, vmsDir, runsDir, jobsDir, pluginsDir} {
+	for _, dir := range []string{appDir, dataDir(), VMsDir(), RunsDir(), JobsDir(), PluginsDir()} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("create dir %s: %w", dir, err)
 		}
@@ -62,23 +40,15 @@ func Init() error {
 	return nil
 }
 
-var (
-	guestDMGOnce sync.Once
-	guestDMGPath string
-	guestDMGErr  error
-)
-
 // GuestDMG returns the path of the embedded guest disk image, extracting it
 // on first use. Only commands that attach it to a VM need to call this.
-func GuestDMG() (string, error) {
-	guestDMGOnce.Do(func() {
-		guestDMGPath, guestDMGErr = extractContentAddressed(dataFS, "data/"+guestDMGName, dataDir)
-		if guestDMGErr != nil {
-			guestDMGErr = fmt.Errorf("extract %s: %w", guestDMGName, guestDMGErr)
-		}
-	})
-	return guestDMGPath, guestDMGErr
-}
+var GuestDMG = sync.OnceValues(func() (string, error) {
+	p, err := extractContentAddressed(dataFS, "data/guest.dmg", dataDir())
+	if err != nil {
+		return "", fmt.Errorf("extract guest.dmg: %w", err)
+	}
+	return p, nil
+})
 
 // extractContentAddressed writes the embedded file name to
 // dir/<stem>-<sha256[:12]><ext> unless it is already there, and returns
@@ -153,19 +123,22 @@ func removeOldExtractions(dir, stem, ext, keep string) {
 	}
 }
 
+// dataDir holds files extracted from the binary.
+func dataDir() string { return filepath.Join(appDir, "data") }
+
 // VMsDir returns the directory that holds imported VM baselines
 // (~/.machbox/vms). Each baseline lives in its own UUID-named subdirectory.
-func VMsDir() string { return vmsDir }
+func VMsDir() string { return filepath.Join(appDir, "vms") }
 
 // RunsDir returns the directory that holds disposable VM runs
 // (~/.machbox/runs). It is on the same volume as VMsDir so snapshots can be
 // APFS-cloned from baselines.
-func RunsDir() string { return runsDir }
+func RunsDir() string { return filepath.Join(appDir, "runs") }
 
 // JobsDir returns the directory that holds workflow job records
 // (~/.machbox/jobs/<id>/).
-func JobsDir() string { return jobsDir }
+func JobsDir() string { return filepath.Join(appDir, "jobs") }
 
 // PluginsDir returns the directory that holds installed plugins
-// (~/.machbox/plugins/<name>/).
-func PluginsDir() string { return pluginsDir }
+// (~/.machbox/plugins/<owner>/<repo>/).
+func PluginsDir() string { return filepath.Join(appDir, "plugins") }

@@ -115,7 +115,7 @@ func newRunCommand() *cobra.Command {
 	cmd.Flags().StringVar(&network, "network", "",
 		fmt.Sprintf("guest network: none, %s (default: the workflow's network, else none)", strings.Join(platform.NetworkModes, ", ")))
 	cmd.Flags().StringVar(&egress, "egress", "",
-		fmt.Sprintf("with --network %s, what the guest reaches: %s (default: the workflow's egress, else none)",
+		fmt.Sprintf("with --network %s, what the guest reaches: %s (default: the workflow's egress, or none if it sets none or --network is given)",
 			platform.NetworkGateway, gateway.EgressNames))
 	cmd.Flags().BoolVar(&opts.Capture, "pcap", false,
 		fmt.Sprintf("save guest traffic to network.pcap in the job directory (needs --network %s)", platform.NetworkGateway))

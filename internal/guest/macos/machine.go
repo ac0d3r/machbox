@@ -100,9 +100,7 @@ func newGraphics() (vz.GraphicsDeviceConfiguration, error) {
 // locally administered one gives the VM away.
 func appleMACAddress() (*vz.MACAddress, error) {
 	addr := net.HardwareAddr{0x3c, 0x22, 0xfb, 0, 0, 0}
-	if _, err := rand.Read(addr[3:]); err != nil {
-		return nil, fmt.Errorf("generate MAC address: %w", err)
-	}
+	_, _ = rand.Read(addr[3:]) // never fails
 	mac, err := vz.NewMACAddress(addr)
 	if err != nil {
 		return nil, fmt.Errorf("create MAC address: %w", err)

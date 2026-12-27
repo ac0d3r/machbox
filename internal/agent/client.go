@@ -150,8 +150,7 @@ func (c *Client) RunTask(ctx context.Context, task *Task) (string, error) {
 
 // CopyTask runs a task to completion, copying its stdout to w as it is
 // produced. Reaching the timeout is ErrTaskTimedOut; output written
-// before it is kept. Cancelling ctx kills
-// the task in the guest.
+// before it is kept. Cancelling ctx kills the task in the guest.
 func (c *Client) CopyTask(ctx context.Context, task *Task, w io.Writer) error {
 	resp, err := c.do(ctx, http.MethodPost, PathExecStream, task)
 	if err != nil {

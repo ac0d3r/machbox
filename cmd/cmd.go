@@ -1,3 +1,4 @@
+// Package cmd is the machbox command line.
 package cmd
 
 import (

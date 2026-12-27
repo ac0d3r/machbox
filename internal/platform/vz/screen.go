@@ -25,6 +25,6 @@ func fitWindow(width, height float64) (w, h float64) {
 	if sw <= 0 || sh <= 0 {
 		return width, height
 	}
-	scale := math.Min(1, math.Min(sw*windowMaxWidth/width, sh*windowMaxHeight/height))
+	scale := min(1, sw*windowMaxWidth/width, sh*windowMaxHeight/height)
 	return math.Floor(width * scale), math.Floor(height * scale)
 }

@@ -76,9 +76,7 @@ func (j *Job) attach(ctx context.Context, g Guest, wd agent.WorkDir, args, env [
 
 // giveWorkDir gives the workdir to the console user, who the session runs as.
 func giveWorkDir(ctx context.Context, g Guest, user, workDir string) error {
-	ctx, cancel := context.WithTimeout(ctx, prepareTimeout)
-	defer cancel()
-	_, err := g.RunTask(ctx, &agent.Task{
+	err := runTask(ctx, g, &agent.Task{
 		Command: "/bin/sh",
 		Args: []string{"-c", `u=$1 wd=$2; /usr/sbin/chown -R "$u:$(/usr/bin/id -gn "$u")" "$wd"`,
 			"sh", user, workDir},

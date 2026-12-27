@@ -200,7 +200,7 @@ func (g *Gateway) forward(src, dst net.Conn, p *policy) {
 	}
 }
 
-// VMFile returns the VM end of the link, for config.Network.File. It stays
+// VMFile returns the VM end of the link, for platform.Network.File. It stays
 // open until Close.
 func (g *Gateway) VMFile() *os.File { return g.vm }
 

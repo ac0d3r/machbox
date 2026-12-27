@@ -88,8 +88,8 @@ func (b *Bundle) files() []struct{ src, dst string } {
 }
 
 // Snapshot APFS-clones the bundle's files into dir, which must exist, and
-// writes its config. Both must be on the same APFS volume. dir is then a baseline, or a run's copy of one, that
-// shares nothing written to it with b.
+// writes its config. Both must be on the same APFS volume. dir is then a
+// baseline, or a run's copy of one, that shares nothing written to it with b.
 func (b *Bundle) Snapshot(dir string) error {
 	for _, f := range b.files() {
 		if err := unix.Clonefile(f.src, filepath.Join(dir, f.dst), 0); err != nil {
