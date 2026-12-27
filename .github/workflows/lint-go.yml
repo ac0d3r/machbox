@@ -7,6 +7,9 @@ on:
     paths:
       - "**/*.go"
       - "testdata/**"
+      - "guest-agent/**"
+      - "Makefile"
+      - "entitlements.plist"
       - "go.mod"
       - "go.sum"
       - ".golangci.yml"
@@ -15,6 +18,9 @@ on:
     paths:
       - "**/*.go"
       - "testdata/**"
+      - "guest-agent/**"
+      - "Makefile"
+      - "entitlements.plist"
       - "go.mod"
       - "go.sum"
       - ".golangci.yml"
@@ -56,9 +62,9 @@ jobs:
           ./internal/assets ./internal/db ./internal/gateway
           ./internal/platform/macos/flow ./internal/sanitize
 
-  # One job, not two: each would wait for a macOS runner of its own.
+  # One job for all: each would wait for a macOS runner of its own.
   macos:
-    name: lint and test
+    name: build, lint and test
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -68,15 +74,18 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Prepare embed
-        run: |
-          mkdir -p internal/assets/data/ && touch internal/assets/data/placeholder
+      # Also builds the guest image the binary embeds, which nothing else
+      # checks before a release.
+      - name: Build machbox
+        run: make build
 
       - name: golangci-lint
+        if: ${{ !cancelled() && hashFiles('internal/assets/data/*') != '' }}
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
 
       - name: Test machbox
-        if: ${{ !cancelled() }} # also when lint fails
+        # Also when lint fails, but not without the image to embed.
+        if: ${{ !cancelled() && hashFiles('internal/assets/data/*') != '' }}
         run: go test -race ./...

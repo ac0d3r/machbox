@@ -4,14 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-  # The guest agent and its disk image are only built here: check changes
-  # to them before a release does.
-  pull_request:
-    paths:
-      - "guest-agent/**"
-      - "Makefile"
-      - "entitlements.plist"
-      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 permissions:
@@ -19,7 +11,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   build:
