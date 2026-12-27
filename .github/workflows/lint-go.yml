@@ -30,9 +30,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  golangci:
-    name: lint
-    runs-on: macos-latest
+  # What does not need macOS, whose runners are scarce: a quick first answer,
+  # and the gateway on Linux, where a full socket blocks instead of dropping.
+  portable:
+    name: portable
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -47,14 +50,17 @@ jobs:
       - name: go.mod is tidy
         run: go mod tidy -diff
 
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.15.0
+      - name: Test the packages that build on Linux
+        run: >
+          go test -race
+          ./internal/assets ./internal/db ./internal/gateway
+          ./internal/platform/macos/flow ./internal/sanitize
 
-  test:
-    name: test
+  # One job, not two: each would wait for a macOS runner of its own.
+  macos:
+    name: lint and test
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -66,5 +72,11 @@ jobs:
         run: |
           mkdir -p internal/assets/data/ && touch internal/assets/data/placeholder
 
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+
       - name: Test machbox
+        if: ${{ !cancelled() }} # also when lint fails
         run: go test -race ./...
