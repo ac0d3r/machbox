@@ -190,7 +190,7 @@ func (c *flowConn) Write(b []byte) (int, error) {
 	n := 0
 	for n < len(b) {
 		c.mu.Lock()
-		for c.inflight >= window {
+		for c.closed || c.inflight >= window {
 			switch {
 			case c.closed:
 				c.mu.Unlock()
@@ -227,21 +227,22 @@ func (c *flowConn) writeFrame(typ byte, p []byte, n int) error {
 	return err
 }
 
-// Close waits until the peer has read everything sent, then closes: a vsock
-// closed with data still queued loses that data.
+// Close ends pending Reads and Writes at once, but itself waits until the
+// peer has read everything sent: a vsock closed with data still queued loses
+// that data.
 func (c *flowConn) Close() error {
 	timeout := make(chan struct{})
 	timer := time.AfterFunc(closeTimeout, func() { close(timeout) })
 	defer timer.Stop()
 
 	c.mu.Lock()
-	for c.inflight > 0 && c.err == nil && !c.closed {
+	c.closed = true
+	c.broadcast()
+	for c.inflight > 0 && c.err == nil {
 		if !c.wait(timeout) {
 			break
 		}
 	}
-	c.closed = true
-	c.broadcast()
 	c.mu.Unlock()
 	return c.Conn.Close()
 }

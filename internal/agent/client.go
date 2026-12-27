@@ -121,8 +121,13 @@ var (
 	sharePath = "/tmp/machbox-share"
 )
 
+// workdirTimeout bounds SetWorkdir.
+const workdirTimeout = time.Minute
+
 // SetWorkdir tells the guest where to store files and mount the share.
 func (c *Client) SetWorkdir(ctx context.Context) (WorkDir, error) {
+	ctx, cancel := context.WithTimeout(ctx, workdirTimeout)
+	defer cancel()
 	wd := WorkDir{WorkPath: workPath, SharePath: sharePath}
 	if err := c.doJSON(ctx, http.MethodPost, PathWorkDir, wd, nil); err != nil {
 		return WorkDir{}, fmt.Errorf("set workdir: %w", err)

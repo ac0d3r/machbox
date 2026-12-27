@@ -30,9 +30,11 @@ const setupHint = "run Machbox Setup from the MachboxGuest volume in the VM wind
 // agent runs with automatic login; it records the features of the last check
 // that was ready, so what the user sets up after that counts too. SIP may be
 // in either state; plugins that need it disabled say so in their requirements.
-// The caller holds the baseline's exclusive lock until it has saved the result.
+// Cancelling ctx stops the VM and fails the setup. The caller holds the
+// baseline's exclusive lock until it has saved the result.
 func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, error) {
 	// Main thread is pinned in main(); do not UnlockOSThread.
+	interrupted := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -57,6 +59,8 @@ func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, erro
 		return nil, fmt.Errorf("start vm: %w", err)
 	}
 	logrus.Info("VM started successfully")
+	// ShowGraphic below returns once the VM stops.
+	defer context.AfterFunc(interrupted, func() { platform.Stop(m) })()
 
 	type outcome struct {
 		res *platform.SetupResult
@@ -85,7 +89,9 @@ func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, erro
 					"timed out after %s waiting for guest setup with agent %q; %s",
 					setupTimeout, agent.AgentVersion, setupHint)
 			}
-			logrus.Errorf("setup checks failed: %v — close the VM window to abort", err)
+			if !errors.Is(err, context.Canceled) { // the window is still open
+				logrus.Errorf("setup checks failed: %v — close the VM window to abort", err)
+			}
 			done <- outcome{err: err}
 			return
 		}
@@ -100,6 +106,9 @@ func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, erro
 	platform.Stop(m)
 
 	r := <-done
+	if err := interrupted.Err(); err != nil {
+		return nil, err
+	}
 	if graphicErr != nil && r.err == nil {
 		return nil, fmt.Errorf("show graphic: %w", graphicErr)
 	}

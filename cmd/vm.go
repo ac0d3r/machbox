@@ -35,7 +35,9 @@ func newVMImportCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := baseline.Import(cmd.Context(), baseline.ImportOptions{
+			ctx, stop := interruptible(cmd)
+			defer stop()
+			rec, err := baseline.Import(ctx, baseline.ImportOptions{
 				VbvmPath: args[0],
 				Name:     args[1],
 			})
@@ -110,7 +112,9 @@ func newVMSetupCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := baseline.Reconfigure(cmd.Context(), args[0])
+			ctx, stop := interruptible(cmd)
+			defer stop()
+			rec, err := baseline.Reconfigure(ctx, args[0])
 			if err != nil {
 				return err
 			}

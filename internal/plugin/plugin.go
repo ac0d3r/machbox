@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -519,7 +520,6 @@ func (wf *Workflow) validate() error {
 		return errors.New("no steps: nothing to run")
 	}
 	ids := map[string]*Step{}
-	outputs := map[string]string{}
 	for i, st := range wf.Steps {
 		if st == nil {
 			return fmt.Errorf("step %d is empty", i+1)
@@ -533,15 +533,25 @@ func (wf *Workflow) validate() error {
 		if err := st.validate(wf, ids); err != nil {
 			return fmt.Errorf("step %s: %w", st.ID, err)
 		}
-		if st.Output != "" {
-			if other, ok := outputs[st.Output]; ok {
-				return fmt.Errorf("steps %s and %s write the same output %s", other, st.ID, st.Output)
+		for _, other := range wf.Steps[:i] {
+			if outputsClash(other.Output, st.Output) {
+				return fmt.Errorf("outputs %s of step %s and %s of step %s are the same or inside one another",
+					other.Output, other.ID, st.Output, st.ID)
 			}
-			outputs[st.Output] = st.ID
 		}
 		ids[st.ID] = st
 	}
 	return nil
+}
+
+// outputsClash reports whether outputs a and b ("" for none) are one file, or
+// one needs the other to be a directory.
+func outputsClash(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	a, b = path.Clean(a), path.Clean(b)
+	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
 func (st *Step) validate(wf *Workflow, earlier map[string]*Step) error {

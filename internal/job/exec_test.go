@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -242,5 +243,39 @@ func assertFile(t *testing.T, name, want string) {
 	}
 	if string(got) != want {
 		t.Errorf("%s = %q, want %q", name, got, want)
+	}
+}
+
+// interruptedGuest is a guest whose run is cancelled during a step.
+type interruptedGuest struct {
+	Guest
+	cancel context.CancelFunc
+}
+
+func (g interruptedGuest) CopyTask(ctx context.Context, _ *agent.Task, _ io.Writer) error {
+	g.cancel()
+	return ctx.Err()
+}
+
+func TestInterruptedLastStepFailsJob(t *testing.T) {
+	p, err := plugin.Parse([]byte(`manifest_version: 1
+name: demo
+workflows:
+  w:
+    steps: [{id: a, run: [x], continue_on_error: true}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := create(filepath.Join(t.TempDir(), "job"), p, p.Workflows["w"], nil, &baseline.Baseline{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = j.execute(ctx, interruptedGuest{cancel: cancel}, agent.WorkDir{}, nil)
+	j.finish(err)
+	if !errors.Is(err, context.Canceled) || j.Status != StatusFailed {
+		t.Errorf("err = %v, status = %s; want context.Canceled, failed", err, j.Status)
 	}
 }

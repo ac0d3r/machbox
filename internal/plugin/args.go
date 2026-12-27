@@ -69,6 +69,9 @@ func (wf *Workflow) ParseArgs(args []string) (map[string]string, error) {
 
 	for _, in := range wf.Inputs {
 		if val, set := values[in.Name]; set {
+			if in.Required && val == "" {
+				return nil, fmt.Errorf("required input %s is empty", in.Name)
+			}
 			if err := in.check(val); err != nil {
 				return nil, err
 			}

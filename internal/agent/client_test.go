@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -111,4 +112,18 @@ func TestGuestErrorsSanitized(t *testing.T) {
 			t.Errorf("%s: unsafe error of %d bytes: %.80q", name, len(err.Error()), err)
 		}
 	}
+}
+
+// An agent that takes the request but never answers does not hold the host.
+func TestSetWorkdirTimesOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewClient(func(context.Context) (net.Conn, error) {
+			host, guest := net.Pipe()
+			go func() { _, _ = io.Copy(io.Discard, guest) }()
+			return host, nil
+		})
+		if _, err := c.SetWorkdir(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want context.DeadlineExceeded", err)
+		}
+	})
 }

@@ -97,7 +97,8 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer root.Close()
 
-	f, err := root.Open(name)
+	// Opening a FIFO without O_NONBLOCK waits for a writer.
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		writeFileError(w, err)
 		return

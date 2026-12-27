@@ -1,6 +1,11 @@
 package cmd
 
 import (
+	"context"
+	"os"
+	"os/signal"
+	"syscall"
+
 	"github.com/ac0d3r/machbox/internal/assets"
 	"github.com/ac0d3r/machbox/internal/logger"
 
@@ -37,6 +42,12 @@ func NewRootCommand(version string) *cobra.Command {
 	)
 
 	return cmd
+}
+
+// interruptible returns cmd's context, cancelled by Ctrl-C, SIGTERM or the
+// terminal closing, for a command that then has something to clean up.
+func interruptible(cmd *cobra.Command) (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 }
 
 // Execute creates the root command and runs it.

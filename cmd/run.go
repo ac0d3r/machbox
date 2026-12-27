@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/ac0d3r/machbox/internal/gateway"
 	"github.com/ac0d3r/machbox/internal/job"
@@ -102,8 +100,7 @@ func newRunCommand() *cobra.Command {
 				opts.Echo = cmd.ErrOrStderr()
 			}
 
-			// SIGHUP too: closing the terminal ends the run cleanly.
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			ctx, stop := interruptible(cmd)
 			defer stop()
 			j, err := job.Run(ctx, p, wf, inputs, opts)
 			if j != nil {

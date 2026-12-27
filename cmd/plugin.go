@@ -59,7 +59,9 @@ func newPluginInstallCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in, err := pluginStore().Install(cmd.Context(), args[0], version, force)
+			ctx, stop := interruptible(cmd)
+			defer stop()
+			in, err := pluginStore().Install(ctx, args[0], version, force)
 			if err != nil {
 				return err
 			}
@@ -101,7 +103,9 @@ func newPluginUpdateCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in, changed, err := pluginStore().Update(cmd.Context(), args[0])
+			ctx, stop := interruptible(cmd)
+			defer stop()
+			in, changed, err := pluginStore().Update(ctx, args[0])
 			if err != nil {
 				return err
 			}

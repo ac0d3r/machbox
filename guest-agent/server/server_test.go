@@ -260,10 +260,17 @@ func TestOpenFile(t *testing.T) {
 	if _, err := ta.client.OpenFile(ctx, root, "missing.json"); !errors.Is(err, agent.ErrNotFound) {
 		t.Errorf("missing file: err = %v, want agent.ErrNotFound", err)
 	}
-	for _, name := range []string{"escape", "../secret", "out", "/etc/hosts"} {
+	if err := syscall.Mkfifo(filepath.Join(root, "fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, name := range []string{"escape", "../secret", "out", "/etc/hosts", "fifo"} {
 		if rc, err := ta.client.OpenFile(ctx, root, name); err == nil {
 			_ = rc.Close()
 			t.Errorf("OpenFile(%q) succeeded", name)
+		} else if ctx.Err() != nil {
+			t.Fatalf("OpenFile(%q) blocked", name)
 		}
 	}
 	if _, err := ta.client.OpenFile(ctx, "relative", "x"); err == nil {

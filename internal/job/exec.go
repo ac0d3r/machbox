@@ -120,7 +120,8 @@ func (j *Job) execute(ctx context.Context, g Guest, wd agent.WorkDir, echo io.Wr
 		}
 		err := j.runStep(ctx, g, wd, st, rec, vars, echo)
 		vars.Statuses[st.ID] = string(rec.Status)
-		if err != nil && !st.ContinueOnError && firstErr == nil {
+		// A run that is stopping fails even in a step it may continue after.
+		if err != nil && (!st.ContinueOnError || ctx.Err() != nil) && firstErr == nil {
 			firstErr = fmt.Errorf("step %s: %w", st.ID, err)
 		}
 		if st.Attach.Enabled && ctx.Err() != nil {
