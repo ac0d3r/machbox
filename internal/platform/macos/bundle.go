@@ -1,4 +1,4 @@
-package config
+package macos
 
 import (
 	"encoding/json"
@@ -88,11 +88,18 @@ func (b *Bundle) Import(dir string) (*Bundle, error) {
 	return dst, nil
 }
 
-// Snapshot APFS-clones the files a VM writes to into dir (which must exist)
-// and returns a Bundle pointing at the clones. b is not modified, so the
+// Snapshot APFS-clones the bundle's files into dir (which must exist), writes
+// its config, and returns a Bundle pointing at the clones. b is not modified, so the
 // baseline stays pristine while the snapshot boots; removing dir discards it.
 func (b *Bundle) Snapshot(dir string) (*Bundle, error) {
-	return b.cloneInto(dir)
+	dst, err := b.cloneInto(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := dst.writeConfig(); err != nil {
+		return nil, err
+	}
+	return dst, nil
 }
 
 func bundleAt(dir string) *Bundle {
@@ -117,7 +124,7 @@ func (b *Bundle) files() []struct{ src, dst string } {
 
 func (b *Bundle) cloneInto(dir string) (*Bundle, error) {
 	for _, f := range b.files() {
-		if err := CloneFile(f.src, filepath.Join(dir, f.dst)); err != nil {
+		if err := cloneFile(f.src, filepath.Join(dir, f.dst)); err != nil {
 			return nil, err
 		}
 	}

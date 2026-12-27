@@ -1,13 +1,11 @@
 // Package vsock is the guest-side AF_VSOCK listener used by machbox-guest.
 //
-// The host cannot dial AF_VSOCK directly; it uses Virtualization.framework
-// via pkg/vm.VMInstance.ConnectVsock instead. Port number lives in
-// internal/agent.DefaultVsockPort.
+// How the host dials it depends on the platform (platform.Machine.DialAgent).
+// Port number lives in internal/agent.DefaultVsockPort.
 //
 // Sockets are non-blocking and wrapped in *os.File, so they are driven by the
 // Go netpoller: connections support deadlines (needed by net/http), and
-// closing the listener unblocks a pending Accept. Accepted connections are
-// wrapped in FlowControl; the host must wrap its end the same way.
+// closing the listener unblocks a pending Accept.
 package vsock
 
 import (
@@ -163,11 +161,11 @@ func (l *listener) accept() (net.Conn, error) {
 		_ = unix.Close(nfd)
 		return nil, err
 	}
-	return FlowControl(&conn{
+	return &conn{
 		File:       os.NewFile(uintptr(nfd), "vsock"),
 		localPort:  l.port,
 		remotePort: vm.Port,
-	}), nil
+	}, nil
 }
 
 func (l *listener) Addr() net.Addr { return addr{l.port} }

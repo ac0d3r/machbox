@@ -7,15 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/assets"
 	"github.com/ac0d3r/machbox/internal/db"
-	"github.com/ac0d3r/machbox/pkg/vm/config"
+	"github.com/ac0d3r/machbox/internal/host"
+	"github.com/ac0d3r/machbox/internal/platform"
 
-	vz "github.com/Code-Hex/vz/v4"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
 )
@@ -33,7 +32,7 @@ const (
 // Run is a disposable boot of a baseline. Everything it owns lives under one
 // directory (~/.machbox/runs/<id>/):
 //
-//	vm/     APFS snapshot of the baseline's writable files
+//	vm/     snapshot of the baseline's writable files
 //	share/  host directory exposed read-only to the guest (agent.ShareTag)
 //
 // The directory holds an exclusive flock for the run's lifetime. Close
@@ -41,8 +40,6 @@ const (
 // NewRun.
 type Run struct {
 	Baseline *db.VM
-	// Config is the baseline bundle pointing at the snapshot files.
-	Config *config.Bundle
 
 	dir  string
 	lock *os.File
@@ -59,11 +56,6 @@ func NewRun(baseline *db.VM) (r *Run, err error) {
 		return nil, fmt.Errorf("baseline %s: %w", baseline.Name, err)
 	}
 	defer baseLock.Close()
-
-	bundle, err := config.LoadBundle(assets.VMPath(baseline.UUID))
-	if err != nil {
-		return nil, fmt.Errorf("load baseline %s: %w", baseline.UUID, err)
-	}
 
 	dir, err := os.MkdirTemp(assets.RunsDir(), "run-")
 	if err != nil {
@@ -84,7 +76,7 @@ func NewRun(baseline *db.VM) (r *Run, err error) {
 	if err = os.Mkdir(snapDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create snapshot directory: %w", err)
 	}
-	if r.Config, err = bundle.Snapshot(snapDir); err != nil {
+	if err = host.Platform.Snapshot(assets.VMPath(baseline.UUID), snapDir); err != nil {
 		return nil, fmt.Errorf("snapshot baseline %s: %w", baseline.UUID, err)
 	}
 
@@ -125,15 +117,16 @@ func (r *Run) sharePath(name string) (string, error) {
 	return filepath.Join(r.ShareDir(), name), nil
 }
 
-// VMConfig builds the VM configuration for the snapshot with the share
-// attached read-only under agent.ShareTag. Shares already in opts are kept.
-func (r *Run) VMConfig(opts config.VMOptions) (*vz.VirtualMachineConfiguration, error) {
-	opts.Shares = append(opts.Shares, config.ShareDir{
-		Dir:      r.ShareDir(),
-		Tag:      agent.ShareTag,
-		ReadOnly: true,
-	})
-	return config.NewMacVMConf(r.Config, opts)
+// vmOptions attaches the share, read-only under agent.ShareTag, and network.
+func (r *Run) vmOptions(network platform.Network) platform.VMOptions {
+	return platform.VMOptions{
+		Network: network,
+		Shares: []platform.ShareDir{{
+			Dir:      r.ShareDir(),
+			Tag:      agent.ShareTag,
+			ReadOnly: true,
+		}},
+	}
 }
 
 // Close discards the snapshot and share. The VM must be stopped first.
@@ -293,12 +286,14 @@ func copyDir(src, dst string) error {
 	})
 }
 
+// cloneFile is a variable so tests can make it fail.
+var cloneFile = host.Platform.CloneFile
+
 // copyRegular creates name (which must not exist) in dst with in's content
 // and mode perm. It clones in when the volume allows, which takes no time
-// or space however large the file, and copies otherwise (another volume,
-// not APFS).
+// or space however large the file, and copies otherwise.
 func copyRegular(in *os.File, dst *os.Root, name string, perm os.FileMode) error {
-	err := cloneRegular(in, dst, name, perm)
+	err := cloneFile(in, dst, name, perm)
 	if err == nil {
 		return nil
 	}
@@ -313,73 +308,4 @@ func copyRegular(in *os.File, dst *os.Root, name string, perm os.FileMode) error
 		return err
 	}
 	return out.Close()
-}
-
-// cloneFile clones the open file src to name in the directory dir; a
-// variable so tests can make it fail.
-var cloneFile = func(src, dir *os.File, name string) error {
-	return unix.Fclonefileat(int(src.Fd()), int(dir.Fd()), name, unix.CLONE_NOOWNERCOPY)
-}
-
-// lockFlags make a file unremovable; a clone would keep them and the run
-// directory could not be removed.
-const lockFlags = unix.UF_IMMUTABLE | unix.UF_APPEND | unix.SF_IMMUTABLE | unix.SF_APPEND
-
-// cloneRegular clones in to name in dst, then strips what a copy would not
-// carry: extended attributes (quarantine among them) and mode bits beyond
-// perm. On error nothing is left at name.
-func cloneRegular(in *os.File, dst *os.Root, name string, perm os.FileMode) (err error) {
-	var st unix.Stat_t
-	if err := unix.Fstat(int(in.Fd()), &st); err != nil {
-		return err
-	}
-	if st.Flags&lockFlags != 0 {
-		return errors.New("source has immutable or append-only flags")
-	}
-
-	dir, err := dst.Open(filepath.Dir(name))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	if err := cloneFile(in, dir, filepath.Base(name)); err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = dst.Remove(name)
-		}
-	}()
-
-	out, err := dst.Open(name)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	fd := int(out.Fd())
-	// The clone has the source's mode; xattrs need it writable.
-	if err := unix.Fchmod(fd, 0o600); err != nil {
-		return err
-	}
-	if err := stripXattrs(fd); err != nil {
-		return err
-	}
-	return unix.Fchmod(fd, uint32(perm))
-}
-
-func stripXattrs(fd int) error {
-	size, err := unix.Flistxattr(fd, nil)
-	if err != nil || size == 0 {
-		return err
-	}
-	buf := make([]byte, size)
-	if size, err = unix.Flistxattr(fd, buf); err != nil {
-		return err
-	}
-	for name := range strings.SplitSeq(strings.TrimRight(string(buf[:size]), "\x00"), "\x00") {
-		if err := unix.Fremovexattr(fd, name); err != nil {
-			return fmt.Errorf("remove xattr %s: %w", name, err)
-		}
-	}
-	return nil
 }

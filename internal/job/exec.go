@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
+	"github.com/ac0d3r/machbox/internal/host"
 	"github.com/ac0d3r/machbox/internal/plugin"
 	"github.com/ac0d3r/machbox/internal/sanitize"
 
 	"github.com/sirupsen/logrus"
-	"golang.org/x/sys/unix"
 )
 
 // Layout of the read-only share. Tools read file inputs in place; one that
@@ -293,10 +293,8 @@ func (j *Job) pullOutput(ctx context.Context, g Guest, wd agent.WorkDir, name st
 	case n > MaxOutputSize:
 		return "", fmt.Errorf("output %s is larger than %d bytes", name, int64(MaxOutputSize))
 	}
-	// Mark it like a download, so macOS checks it before it is opened or run.
-	quarantine := fmt.Sprintf("0081;%08x;machbox;", time.Now().Unix())
-	if err := unix.Setxattr(tmp.Name(), "com.apple.quarantine", []byte(quarantine), 0); err != nil {
-		return "", fmt.Errorf("quarantine output %s: %w", name, err)
+	if err := host.Platform.MarkUntrusted(tmp.Name()); err != nil {
+		return "", fmt.Errorf("mark output %s: %w", name, err)
 	}
 	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return "", err

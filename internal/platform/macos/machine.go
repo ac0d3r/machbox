@@ -1,9 +1,11 @@
-package vm
+package macos
 
 import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/ac0d3r/machbox/internal/platform"
 
 	vz "github.com/Code-Hex/vz/v4"
 	"github.com/sirupsen/logrus"
@@ -13,7 +15,8 @@ import (
 // notification is dropped.
 const stateCheckInterval = time.Second
 
-type VMInstance struct {
+// machine is a VM on Virtualization.framework.
+type machine struct {
 	vm *vz.VirtualMachine
 
 	vsockMu sync.Mutex // serializes host→guest Connect
@@ -23,29 +26,29 @@ type VMInstance struct {
 	shutdownCh     chan struct{}
 }
 
-func New(cfg *vz.VirtualMachineConfiguration) (*VMInstance, error) {
-	if cfg == nil {
-		return nil, fmt.Errorf("virtual machine configuration is nil")
+func newMachine(bundle *Bundle, opts platform.VMOptions) (*machine, error) {
+	cfg, err := newVMConfig(bundle, opts)
+	if err != nil {
+		return nil, fmt.Errorf("create vm configuration: %w", err)
 	}
-
 	vm, err := vz.NewVirtualMachine(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create virtual machine: %w", err)
 	}
 
-	return &VMInstance{
+	return &machine{
 		vm:         vm,
 		shutdownCh: make(chan struct{}),
 	}, nil
 }
 
-func (i *VMInstance) startStateWatcher() {
+func (i *machine) startStateWatcher() {
 	i.stateWatchOnce.Do(func() {
 		go i.handleStateChanges()
 	})
 }
 
-func (i *VMInstance) handleStateChanges() {
+func (i *machine) handleStateChanges() {
 	ch := make(chan vz.VirtualMachineState, 4)
 	stop, err := i.vm.StateChangedNotify(ch)
 	if err != nil {
@@ -77,19 +80,16 @@ func (i *VMInstance) handleStateChanges() {
 	}
 }
 
-func (i *VMInstance) Start(opts ...vz.VirtualMachineStartOption) error {
-	if err := i.vm.Start(opts...); err != nil {
+func (i *machine) Start() error {
+	if err := i.vm.Start(); err != nil {
 		return fmt.Errorf("start VM: %w", err)
 	}
 	i.startStateWatcher()
 	return nil
 }
 
-func (i *VMInstance) ShowGraphic(width, height int64) error {
-	if width <= 0 || height <= 0 {
-		return fmt.Errorf("invalid graphic size: width=%d height=%d", width, height)
-	}
-	w, h := fitWindow(float64(width), float64(height))
+func (i *machine) ShowGraphic() error {
+	w, h := fitWindow(float64(displayWidth), float64(displayHeight))
 	if err := i.vm.StartGraphicApplication(
 		w,
 		h,
@@ -101,13 +101,13 @@ func (i *VMInstance) ShowGraphic(width, height int64) error {
 	return nil
 }
 
-func (i *VMInstance) setShutdownState() {
+func (i *machine) setShutdownState() {
 	i.shutdownOnce.Do(func() {
 		close(i.shutdownCh)
 	})
 }
 
-func (i *VMInstance) Shutdown() error {
+func (i *machine) Shutdown() error {
 	if i.vm.State() == vz.VirtualMachineStateStopped {
 		i.setShutdownState()
 		return nil
@@ -116,6 +116,6 @@ func (i *VMInstance) Shutdown() error {
 	return i.vm.Stop()
 }
 
-func (i *VMInstance) AlreadyShutdown() <-chan struct{} {
+func (i *machine) AlreadyShutdown() <-chan struct{} {
 	return i.shutdownCh
 }

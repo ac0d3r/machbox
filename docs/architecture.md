@@ -15,8 +15,8 @@ flowchart LR
         direction TB
         CLI["CLI<br>cmd"]
         Job["jobs<br>internal/job"]
-        Run["runs and boot<br>internal/vm · pkg/vm"]
-        GW["network gateway<br>pkg/vm/gateway"]
+        Run["runs and boot<br>internal/vm · internal/platform/macos"]
+        GW["network gateway<br>internal/gateway"]
         Store[("~/.machbox<br>vms · runs · jobs · plugins")]
     end
     subgraph Guest["Guest VM · hostile once a sample runs"]
@@ -74,7 +74,7 @@ A run (`internal/vm.Run`) owns one directory, `~/.machbox/runs/run-*/`:
 
 | Path | Purpose |
 |------|---------|
-| `vm/` | clones of the baseline's writable files; the baseline itself is never modified |
+| `vm/` | clones of the baseline's files, bootable by themselves; the baseline itself is never modified |
 | `share/` | host files exposed to the guest read-only via virtiofs (`agent.ShareTag`) |
 | `.lock` | exclusive `flock` held for the run's lifetime |
 
@@ -274,7 +274,7 @@ flowchart LR
     Svc -->|key added on the host| Up
 ```
 
-The gateway (`pkg/vm/gateway`) attaches the guest to a gvisor-tap-vsock stack over a datagram socketpair (`VZFileHandleNetworkDeviceAttachment`); `Run.Boot` owns its lifetime. The stack's forwarders dial whatever address a packet is for, so a relay between the VM and the stack checks every guest frame first. Every policy drops frames for loopback, multicast, broadcast, `0.0.0.0/8` (which reaches the host's loopback on macOS) and the host's own interface addresses, re-read every 5 s: the gateway dials from the host, so a connection to one of them would go over loopback, past the host's firewall. `public` also drops those for:
+The gateway (`internal/gateway`) attaches the guest to a gvisor-tap-vsock stack over a datagram socketpair (`VZFileHandleNetworkDeviceAttachment`); `Run.Boot` owns its lifetime. The stack's forwarders dial whatever address a packet is for, so a relay between the VM and the stack checks every guest frame first. Every policy drops frames for loopback, multicast, broadcast, `0.0.0.0/8` (which reaches the host's loopback on macOS) and the host's own interface addresses, re-read every 5 s: the gateway dials from the host, so a connection to one of them would go over loopback, past the host's firewall. `public` also drops those for:
 
 - private addresses (10/8, 172.16/12, 192.168/16, fc00::/7), the guest subnet (192.168.127.0/24) included;
 - link-local (169.254/16, fe80::/10, cloud metadata included);
@@ -308,7 +308,7 @@ workflows:
         attach: [claude]
 ```
 
-The gateway's DNS answers each `host` with its own address, where port 80 serves plain HTTP (`pkg/vm/gateway.Proxy`) and routes by the `Host` header; other names get 404. A request goes to its proxy's `upstream` plus its path and query, from the host (`HTTPS_PROXY` applies), with `auth` applied; responses stream (SSE).
+The gateway's DNS answers each `host` with its own address, where port 80 serves plain HTTP (`internal/gateway.Proxy`) and routes by the `Host` header; other names get 404. A request goes to its proxy's `upstream` plus its path and query, from the host (`HTTPS_PROXY` applies), with `auth` applied; responses stream (SSE).
 
 `auth` puts the key, read from the host variable `env` when the run starts, in place of whatever the guest sent there:
 
@@ -335,10 +335,18 @@ machbox does not configure the guest's clients: point them at the `host` in the 
 
 ## Packages
 
+Everything specific to macOS is in `internal/platform/macos` (host) and `guest-agent/macos` (guest). The rest of machbox reaches the host's side through the `platform.Platform` interface, and only `internal/host` names the platform. One exception: the agent's `tty_darwin.go`, a user's shell and temporary directory and watching a process exit, stays in `internal/agent`, whose tests need it.
+
 | Package | Role |
 |---------|------|
 | `cmd` | CLI: `vm import/list/rename/duplicate/setup/remove`, `plugin install/list/update/remove`, `run`, `job prune` |
 | `internal/vm` | baseline lifecycle (import, setup, duplicate, resolve), disposable runs |
+| `internal/platform` | what machbox needs of a platform (`Platform`, `Machine`), network and boot options |
+| `internal/platform/macos` | `Virtualization.framework` VMs and their window, baseline bundle format, VirtualBuddy import, setup, APFS clones, quarantine, the wait for the guest's login |
+| `internal/platform/macos/flow` | flow control both ends of a macOS guest's vsock need |
+| `internal/host` | selects the platform |
+| `internal/gateway` | `--network gateway`: gvisor-tap-vsock stack, egress policy, DNS, pcap capture, proxies |
+| `internal/vsock` | guest-side AF_VSOCK listener, for the host only |
 | `internal/agent` | guest agent HTTP API: server (guest) and client (host) |
 | `internal/plugin` | `plugin.yml` loading, validation, templates, requirements, workflow arguments |
 | `internal/plugin/store` | installed plugins: GitHub release download, verification, extraction |
@@ -346,8 +354,5 @@ machbox does not configure the guest's clients: point them at the `host` in the 
 | `internal/assets` | `~/.machbox` layout, embedded guest DMG |
 | `internal/db` | baseline records (`baseline.json`) |
 | `internal/logger` | logrus setup for `--log-level`, `--log-json` |
-| `pkg/vm` | VM instance: start/stop, state, GUI, vsock connect |
-| `pkg/vm/config` | baseline bundle format, VirtualBuddy import, snapshot, `Virtualization.framework` configuration |
-| `pkg/vm/gateway` | `--network gateway`: gvisor-tap-vsock stack, egress policy, DNS, pcap capture, proxies |
-| `pkg/vsock` | guest-side AF_VSOCK listener |
-| `guest-agent` | `machbox-guest` daemon and its `check`, `app/` Machbox Setup and its `install.sh` |
+| `guest-agent` | `machbox-guest` daemon |
+| `guest-agent/macos` | its guest info, `check` and share mount; `app/` Machbox Setup and its `install.sh` |

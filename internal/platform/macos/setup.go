@@ -1,4 +1,4 @@
-package vm
+package macos
 
 import (
 	"context"
@@ -10,13 +10,10 @@ import (
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/assets"
-	boxvm "github.com/ac0d3r/machbox/pkg/vm"
-	"github.com/ac0d3r/machbox/pkg/vm/config"
+	"github.com/ac0d3r/machbox/internal/platform"
 
 	"github.com/sirupsen/logrus"
 )
-
-const bootTimeout = 15 * time.Minute
 
 // setupTimeout covers the user working through Machbox Setup and whatever
 // else they set up: Command Line Tools alone can take most of an hour on a
@@ -28,31 +25,18 @@ const checkInterval = 3 * time.Second
 
 const setupHint = "run Machbox Setup from the MachboxGuest volume in the VM window"
 
-type setupPurpose int
-
-const (
-	purposeImport setupPurpose = iota
-	purposeReconfigure
-)
-
-// setupResult is what a finished setup records about the baseline.
-type setupResult struct {
-	Info     agent.GuestInfo
-	Features []string
-}
-
-// setup boots the VBVM with the guest DMG attached and a GUI, and checks the
+// Setup boots the baseline with the guest DMG attached and a GUI, and checks the
 // guest until the window is closed. The baseline is ready once a matching
 // agent runs with automatic login; it records the features of the last check
 // that was ready, so what the user sets up after that counts too. SIP may be
 // in either state; plugins that need it disabled say so in their requirements.
 // The caller holds the baseline's exclusive lock until it has saved the result.
-func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult, error) {
+func (Platform) Setup(ctx context.Context, dir string, purpose platform.SetupPurpose) (*platform.SetupResult, error) {
 	// Main thread is pinned in main(); do not UnlockOSThread.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	bundle, err := config.LoadBundle(dir)
+	bundle, err := LoadBundle(dir)
 	if err != nil {
 		return nil, fmt.Errorf("load baseline bundle: %w", err)
 	}
@@ -62,17 +46,12 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 		return nil, err
 	}
 
-	vmcfg, err := config.NewMacVMConf(bundle, config.VMOptions{
-		Disks:   []config.StorageDisk{{Path: guestDMG, ReadOnly: true}},
-		Network: config.Network{Enable: true, Mode: config.NetworkNAT},
+	inst, err := newMachine(bundle, platform.VMOptions{
+		Disks:   []platform.StorageDisk{{Path: guestDMG, ReadOnly: true}},
+		Network: platform.Network{Enable: true, Mode: platform.NetworkNAT},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create vm configuration: %w", err)
-	}
-
-	inst, err := boxvm.New(vmcfg)
-	if err != nil {
-		return nil, fmt.Errorf("create vm instance: %w", err)
+		return nil, fmt.Errorf("create vm: %w", err)
 	}
 	if err := inst.Start(); err != nil {
 		return nil, fmt.Errorf("start vm: %w", err)
@@ -80,7 +59,7 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 	logrus.Info("VM started successfully")
 
 	type outcome struct {
-		info *setupResult
+		info *platform.SetupResult
 		err  error
 	}
 	done := make(chan outcome, 1)
@@ -89,7 +68,7 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 	defer waitCancel()
 
 	finishVerb := "finish import"
-	if purpose == purposeReconfigure {
+	if purpose == platform.PurposeReconfigure {
 		finishVerb = "finish setup"
 	}
 
@@ -118,12 +97,12 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 		done <- outcome{info: info}
 	}()
 
-	logrus.Infof("showing GUI (%dx%d); %s", config.DisplayWidth, config.DisplayHeight, setupHint)
+	logrus.Infof("showing GUI (%dx%d); %s", displayWidth, displayHeight, setupHint)
 	logrus.Infof("waiting for guest setup with agent version %q…", agent.AgentVersion)
-	graphicErr := inst.ShowGraphic(config.DisplayWidth, config.DisplayHeight)
+	graphicErr := inst.ShowGraphic()
 	cancel()
 	// Before Import's cleanup removes the baseline's files on failure.
-	stopVM(inst)
+	platform.Stop(inst)
 
 	r := <-done
 	if graphicErr != nil && r.err == nil {
@@ -134,9 +113,9 @@ func setup(ctx context.Context, dir string, purpose setupPurpose) (*setupResult,
 
 // watchGuest checks the guest until ctx ends and returns the last result
 // that was ready; an error if none was. ready is called the first time one is.
-func watchGuest(ctx context.Context, inst *boxvm.VMInstance, ready func()) (*setupResult, error) {
-	c := agent.NewClient(agentDialer(inst))
-	var latest *setupResult
+func watchGuest(ctx context.Context, inst *machine, ready func()) (*platform.SetupResult, error) {
+	c := agent.NewClient(inst.DialAgent)
+	var latest *platform.SetupResult
 	lastWaiting, lastFeatures := "", ""
 	for {
 		res, waiting, err := pollGuest(ctx, c)
@@ -177,8 +156,8 @@ func watchGuest(ctx context.Context, inst *boxvm.VMInstance, ready func()) (*set
 
 // pollGuest returns the guest's setup result, and what it is still waiting
 // for: "" once it has a matching agent and automatic login.
-func pollGuest(ctx context.Context, c *agent.Client) (setupResult, string, error) {
-	var res setupResult
+func pollGuest(ctx context.Context, c *agent.Client) (platform.SetupResult, string, error) {
+	var res platform.SetupResult
 	info, err := c.Info(ctx)
 	if err != nil {
 		return res, "", err

@@ -16,6 +16,9 @@ it before changing runs, the guest agent, the network or the plugin contract.
   need a run against a baseline: the demo plugin in `testdata/` has workflows
   for that.
 
+- Code specific to macOS goes in `internal/platform/macos` (host) or
+  `guest-agent/macos` (guest); elsewhere, use `host.Platform`.
+
 ## Trust boundaries: keep these invariants
 
 - **The guest is hostile.** Once a sample runs it controls the guest, agent

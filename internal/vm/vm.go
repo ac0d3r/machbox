@@ -12,7 +12,8 @@ import (
 
 	"github.com/ac0d3r/machbox/internal/assets"
 	"github.com/ac0d3r/machbox/internal/db"
-	"github.com/ac0d3r/machbox/pkg/vm/config"
+	"github.com/ac0d3r/machbox/internal/host"
+	"github.com/ac0d3r/machbox/internal/platform"
 
 	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
@@ -25,7 +26,7 @@ type ImportOptions struct {
 	Name     string // display name, unique among baselines
 }
 
-// Import APFS-clones a VBVM into the managed baseline directory, runs setup
+// Import clones a VirtualBuddy VM into the managed baseline directory, runs setup
 // (GUI + guest agent handshake), and records the baseline. On failure the
 // clone is removed and nothing is recorded.
 func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
@@ -46,11 +47,6 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve vbvm path: %w", err)
 	}
-	srcBundle, err := config.DecodeVBVM(src)
-	if err != nil {
-		return nil, err
-	}
-
 	id, err := newUUID()
 	if err != nil {
 		return nil, err
@@ -69,8 +65,7 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	}()
 
 	logrus.Infof("importing baseline %q from %s", name, src)
-	// Keep only what machbox boots from; VirtualBuddy metadata stays behind.
-	if _, err = srcBundle.Import(dir); err != nil {
+	if err = host.Platform.ImportBaseline(src, dir); err != nil {
 		return nil, fmt.Errorf("import vm bundle: %w", err)
 	}
 	lock, err := lockBaseline(dir)
@@ -81,7 +76,7 @@ func Import(ctx context.Context, opts ImportOptions) (vm *db.VM, err error) {
 	// but setup expects its caller to hold the lock.
 	defer lock.Close()
 
-	res, err := setup(ctx, dir, purposeImport)
+	res, err := host.Platform.Setup(ctx, dir, platform.PurposeImport)
 	if err != nil {
 		return nil, fmt.Errorf("import %s failed: %w", id, err)
 	}
@@ -124,7 +119,7 @@ func Reconfigure(ctx context.Context, identifier string) (*db.VM, error) {
 	defer lock.Close()
 
 	logrus.Infof("configuring baseline %s (%s)", vm.Name, vm.UUID)
-	res, err := setup(ctx, dir, purposeReconfigure)
+	res, err := host.Platform.Setup(ctx, dir, platform.PurposeReconfigure)
 	if err != nil {
 		return nil, fmt.Errorf("setup of %s failed: %w", vm.UUID, err)
 	}
@@ -144,7 +139,7 @@ func Reconfigure(ctx context.Context, identifier string) (*db.VM, error) {
 	return vm, nil
 }
 
-// Duplicate APFS-clones an imported baseline into a new one named newName. The
+// Duplicate clones an imported baseline into a new one named newName. The
 // clone shares blocks with the source until either is written to, and is
 // configured independently from then on. On failure nothing is left behind.
 func Duplicate(identifier, newName string) (*db.VM, error) {
@@ -193,11 +188,7 @@ func cloneBaseline(src, dst string) (err error) {
 	}
 	defer lock.Close()
 
-	bundle, err := config.LoadBundle(src)
-	if err != nil {
-		return fmt.Errorf("load baseline bundle: %w", err)
-	}
-	if _, err := bundle.Import(dst); err != nil {
+	if err := host.Platform.CloneBaseline(src, dst); err != nil {
 		if rmErr := os.RemoveAll(dst); rmErr != nil {
 			logrus.Warnf("failed to remove incomplete baseline %s: %v", dst, rmErr)
 		}

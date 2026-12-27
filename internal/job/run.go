@@ -6,23 +6,17 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"slices"
-	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/db"
+	"github.com/ac0d3r/machbox/internal/gateway"
+	"github.com/ac0d3r/machbox/internal/host"
+	"github.com/ac0d3r/machbox/internal/platform"
 	"github.com/ac0d3r/machbox/internal/plugin"
 	"github.com/ac0d3r/machbox/internal/vm"
-	"github.com/ac0d3r/machbox/pkg/vm/config"
-	"github.com/ac0d3r/machbox/pkg/vm/gateway"
 
 	"github.com/sirupsen/logrus"
 )
-
-// sessionTimeout bounds the wait for the baseline's automatic login.
-const sessionTimeout = 5 * time.Minute
-
-var sessionPoll = 2 * time.Second
 
 // Options configures Run.
 type Options struct {
@@ -48,7 +42,7 @@ type Options struct {
 // job is returned once its directory exists, also when it then fails.
 func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, opts Options) (*Job, error) {
 	if opts.Capture && !opts.Boot.Network.Gateway() {
-		return nil, fmt.Errorf("--pcap needs --network %s", config.NetworkGateway)
+		return nil, fmt.Errorf("--pcap needs --network %s", platform.NetworkGateway)
 	}
 	if len(wf.Proxies) > 0 {
 		pxs, err := proxies(wf, opts.Boot.Network, opts.AllowLocalProxy)
@@ -61,7 +55,7 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 	if err != nil {
 		return nil, err
 	}
-	if err := checkShareAccess(baseline); err != nil {
+	if err := host.Platform.CheckBaseline(baseline); err != nil {
 		return nil, err
 	}
 	j, err := New(p, wf, inputs, baseline)
@@ -102,7 +96,7 @@ func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
 		if err := j.workflow.Requires.Check(info.OSVersion, live); err != nil {
 			return fmt.Errorf("guest does not meet the workflow's requirements: %w", err)
 		}
-		user, err := waitSession(ctx, c)
+		user, err := host.Platform.WaitSession(ctx, c)
 		if err != nil {
 			return err
 		}
@@ -121,9 +115,9 @@ func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
 // environment. Without allowLocal, an upstream on the host or its networks
 // fails the run here when given by address, or its requests when its name
 // resolves there.
-func proxies(wf *plugin.Workflow, network config.Network, allowLocal bool) ([]*gateway.Proxy, error) {
+func proxies(wf *plugin.Workflow, network platform.Network, allowLocal bool) ([]*gateway.Proxy, error) {
 	if !network.Gateway() {
-		return nil, fmt.Errorf("workflow %s has proxies, which need --network %s", wf.Name, config.NetworkGateway)
+		return nil, fmt.Errorf("workflow %s has proxies, which need --network %s", wf.Name, platform.NetworkGateway)
 	}
 	var out []*gateway.Proxy
 	for _, p := range wf.Proxies {
@@ -148,49 +142,6 @@ func proxies(wf *plugin.Workflow, network config.Network, allowLocal bool) ([]*g
 		out = append(out, px)
 	}
 	return out, nil
-}
-
-// waitSession waits until a user is logged in at the guest console with
-// their desktop up. The agent starts before that; baselines log in
-// automatically, so samples get a real GUI session.
-func waitSession(ctx context.Context, g interface {
-	Info(context.Context) (agent.GuestInfo, error)
-}) (string, error) {
-	waitCtx, cancel := context.WithTimeout(ctx, sessionTimeout)
-	defer cancel()
-	logrus.Info("waiting for the guest user session")
-	for {
-		info, err := g.Info(waitCtx)
-		if err == nil && info.ConsoleUser != "" {
-			// Steps run as this user, and the guest may lie: refuse anything
-			// but a user name.
-			if !agent.ValidUserName(info.ConsoleUser) {
-				return "", fmt.Errorf("guest console user %q is not a valid user name", info.ConsoleUser)
-			}
-			logrus.Infof("guest user %s logged in", info.ConsoleUser)
-			return info.ConsoleUser, nil
-		}
-		select {
-		case <-waitCtx.Done():
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", fmt.Errorf("no user logged in at the guest console after %s; "+
-				"enable automatic login on the baseline (see docs/environment-setup.md)", sessionTimeout)
-		case <-time.After(sessionPoll):
-		}
-	}
-}
-
-// checkShareAccess fails before boot when the guest could not read the
-// share, which every job uses for the plugin's files: with SIP on, TCC keeps
-// it from an agent without Full Disk Access.
-func checkShareAccess(b *db.VM) error {
-	if slices.Contains(b.Features, agent.FeatureSIPDisabled) || slices.Contains(b.Features, agent.FeatureFullDiskAccess) {
-		return nil
-	}
-	return fmt.Errorf("baseline %s has SIP on and its agent lacks Full Disk Access, so the guest cannot read the plugin or inputs; "+
-		"grant it in Machbox Setup (machbox vm setup %s, see docs/environment-setup.md)", b.Name, b.Name)
 }
 
 func pickBaseline(identifier string, req plugin.Requires) (*db.VM, error) {

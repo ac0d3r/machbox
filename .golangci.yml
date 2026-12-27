@@ -43,7 +43,7 @@ linters:
         - os.RemoveAll
         - (*os.Process).Kill
         - (*github.com/Code-Hex/vz/v4.VirtioSocketListener).Close
-        - (*github.com/ac0d3r/machbox/pkg/vm.VMInstance).Shutdown
+        - (github.com/ac0d3r/machbox/internal/platform.Machine).Shutdown
         - (*github.com/ac0d3r/machbox/internal/agent.Client).Close
   exclusions:
     rules:
@@ -54,4 +54,3 @@ linters:
           - gocyclo
           - funlen
           - gocritic
-

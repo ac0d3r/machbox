@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ac0d3r/machbox/pkg/vm/gateway"
+	"github.com/ac0d3r/machbox/internal/gateway"
 )
 
 const malwareManifest = `

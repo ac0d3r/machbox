@@ -1,15 +1,28 @@
-package vm
+package macos
 
 import (
 	"context"
 	"fmt"
 	"net"
+
+	"github.com/ac0d3r/machbox/internal/agent"
+	"github.com/ac0d3r/machbox/internal/platform/macos/flow"
 )
 
-// ConnectVsock dials the guest agent AF_VSOCK listener (host → guest) via
+// DialAgent connects to the guest agent, with the flow control its listener
+// uses.
+func (i *machine) DialAgent(ctx context.Context) (net.Conn, error) {
+	c, err := i.connectVsock(ctx, agent.DefaultVsockPort)
+	if err != nil {
+		return nil, err
+	}
+	return flow.Control(c), nil
+}
+
+// connectVsock dials the guest agent AF_VSOCK listener (host → guest) via
 // Virtualization.framework. Calls are serialized for the lifetime of each
 // Connect: overlapping Connects during ShowGraphic have SIGTRAPed.
-func (i *VMInstance) ConnectVsock(ctx context.Context, port uint32) (net.Conn, error) {
+func (i *machine) connectVsock(ctx context.Context, port uint32) (net.Conn, error) {
 	i.vsockMu.Lock()
 	defer i.vsockMu.Unlock()
 

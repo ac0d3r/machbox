@@ -1,4 +1,4 @@
-package config
+package macos
 
 import (
 	"fmt"
