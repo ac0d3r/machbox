@@ -1,11 +1,10 @@
 // Package macos is the guest agent's part that is specific to macOS guests.
-// Its host side is internal/platform/vz.
+// Its host side is internal/guest/macos.
 package macos
 
 import (
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -14,23 +13,25 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ac0d3r/machbox/guest-agent/server"
+	"github.com/ac0d3r/machbox/guest-agent/vsock"
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/platform/vz/flow"
-	"github.com/ac0d3r/machbox/internal/vsock"
+	"github.com/ac0d3r/machbox/internal/guest/macos/flow"
 )
 
 // NewServer returns the agent's server for this guest.
-func NewServer() *agent.Server {
+func NewServer() *server.Server {
 	info := collectGuestInfo()
-	return &agent.Server{
+	return &server.Server{
 		Info: func() (agent.GuestInfo, error) {
 			live := info
 			live.ConsoleUser = consoleUser()
-			live.IPs = interfaceIPs()
 			return live, nil
 		},
-		Check:      check,
-		MountShare: mountVirtioFS,
+		Check:       check,
+		MountShare:  mountVirtioFS,
+		LoginShell:  loginShell,
+		UserTempDir: userTempDir,
 	}
 }
 
@@ -93,40 +94,6 @@ func consoleUser() string {
 		return ""
 	}
 	return u.Username
-}
-
-// interfaceIPs returns the IPv4 addresses of the interfaces that are up.
-func interfaceIPs() []string {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return nil
-	}
-	var addrs []net.Addr
-	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 {
-			continue
-		}
-		if a, err := ifc.Addrs(); err == nil {
-			addrs = append(addrs, a...)
-		}
-	}
-	return reachableIPv4(addrs)
-}
-
-// reachableIPv4 keeps the IPv4 addresses another host could reach.
-func reachableIPv4(addrs []net.Addr) []string {
-	var out []string
-	for _, a := range addrs {
-		p, err := netip.ParsePrefix(a.String())
-		if err != nil {
-			continue
-		}
-		ip := p.Addr().Unmap()
-		if ip.Is4() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
-			out = append(out, ip.String())
-		}
-	}
-	return out
 }
 
 func sipDisabled(csrutilStatus string) bool {

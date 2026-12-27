@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -169,18 +170,18 @@ func (c constraint) match(version string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	cmp := compareVersions(v, c.version)
+	n := compareVersions(v, c.version)
 	switch c.op {
 	case ">=":
-		return cmp >= 0, nil
+		return n >= 0, nil
 	case "<=":
-		return cmp <= 0, nil
+		return n <= 0, nil
 	case ">":
-		return cmp > 0, nil
+		return n > 0, nil
 	case "<":
-		return cmp < 0, nil
+		return n < 0, nil
 	default:
-		return cmp == 0, nil
+		return n == 0, nil
 	}
 }
 
@@ -202,7 +203,7 @@ func parseVersion(s string) ([]int, error) {
 
 // compareVersions compares dotted versions; missing components count as 0.
 func compareVersions(a, b []int) int {
-	for i := 0; i < max(len(a), len(b)); i++ {
+	for i := range max(len(a), len(b)) {
 		var x, y int
 		if i < len(a) {
 			x = a[i]
@@ -210,11 +211,8 @@ func compareVersions(a, b []int) int {
 		if i < len(b) {
 			y = b[i]
 		}
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
+		if c := cmp.Compare(x, y); c != 0 {
+			return c
 		}
 	}
 	return 0

@@ -1,0 +1,139 @@
+package macos
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	vz "github.com/Code-Hex/vz/v4"
+	"golang.org/x/sys/unix"
+)
+
+// Fixed file names of a machbox baseline bundle.
+const (
+	AuxiliaryStorageName  = "AuxiliaryStorage"
+	HardwareModelName     = "HardwareModel"
+	MachineIdentifierName = "MachineIdentifier"
+	DiskName              = "Disk.img"
+	BundleConfigName      = "config.json"
+
+	bundleConfigVersion = 1
+)
+
+// Bundle describes a macOS VM on disk: the platform files Virtualization
+// framework needs, the boot disk, and the hardware to boot it with.
+//
+// A machbox baseline is a directory holding exactly the files named by the
+// constants above. Importers (see decodeVBVM) produce a Bundle that points
+// at foreign files; Snapshot turns it into a baseline.
+type Bundle struct {
+	AuxiliaryStoragePath  string
+	HardwareModelPath     string
+	MachineIdentifierPath string
+	DiskPath              string
+
+	CPUCount   uint
+	MemorySize uint64
+}
+
+type bundleConfig struct {
+	Version    int    `json:"version"`
+	CPUCount   uint   `json:"cpu_count"`
+	MemorySize uint64 `json:"memory_size"`
+}
+
+// LoadBundle opens a machbox baseline directory.
+func LoadBundle(dir string) (*Bundle, error) {
+	// #nosec G304 -- dir is a managed baseline directory.
+	data, err := os.ReadFile(filepath.Join(dir, BundleConfigName))
+	if err != nil {
+		return nil, fmt.Errorf("read bundle config: %w", err)
+	}
+
+	var cfg bundleConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("decode bundle config %s: %w", dir, err)
+	}
+	if cfg.Version != bundleConfigVersion {
+		return nil, fmt.Errorf("unsupported bundle config version %d in %s", cfg.Version, dir)
+	}
+
+	b := bundleAt(dir)
+	b.CPUCount = cfg.CPUCount
+	b.MemorySize = cfg.MemorySize
+	if err := b.validate(); err != nil {
+		return nil, fmt.Errorf("invalid bundle %s: %w", dir, err)
+	}
+	return b, nil
+}
+
+func bundleAt(dir string) *Bundle {
+	return &Bundle{
+		AuxiliaryStoragePath:  filepath.Join(dir, AuxiliaryStorageName),
+		HardwareModelPath:     filepath.Join(dir, HardwareModelName),
+		MachineIdentifierPath: filepath.Join(dir, MachineIdentifierName),
+		DiskPath:              filepath.Join(dir, DiskName),
+	}
+}
+
+func (b *Bundle) files() []struct{ src, dst string } {
+	d := bundleAt("")
+	return []struct{ src, dst string }{
+		{b.AuxiliaryStoragePath, d.AuxiliaryStoragePath},
+		{b.HardwareModelPath, d.HardwareModelPath},
+		{b.MachineIdentifierPath, d.MachineIdentifierPath},
+		{b.DiskPath, d.DiskPath},
+	}
+}
+
+// Snapshot APFS-clones the bundle's files into dir, which must exist, and
+// writes its config. Both must be on the same APFS volume. dir is then a
+// baseline, or a run's copy of one, that shares nothing written to it with b.
+func (b *Bundle) Snapshot(dir string) error {
+	for _, f := range b.files() {
+		if err := unix.Clonefile(f.src, filepath.Join(dir, f.dst), 0); err != nil {
+			return fmt.Errorf("APFS clonefile %s → %s: %w", f.src, dir, err)
+		}
+	}
+	data, err := json.MarshalIndent(bundleConfig{
+		Version:    bundleConfigVersion,
+		CPUCount:   b.CPUCount,
+		MemorySize: b.MemorySize,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, BundleConfigName), append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("write bundle config: %w", err)
+	}
+	return nil
+}
+
+func (b *Bundle) validate() error {
+	for _, f := range b.files() {
+		if err := requireFile(f.src); err != nil {
+			return err
+		}
+	}
+	if lo, hi := vz.VirtualMachineConfigurationMinimumAllowedCPUCount(),
+		vz.VirtualMachineConfigurationMaximumAllowedCPUCount(); b.CPUCount < lo || b.CPUCount > hi {
+		return fmt.Errorf("CPU count %d is outside %d-%d", b.CPUCount, lo, hi)
+	}
+	if lo, hi := vz.VirtualMachineConfigurationMinimumAllowedMemorySize(),
+		vz.VirtualMachineConfigurationMaximumAllowedMemorySize(); b.MemorySize < lo || b.MemorySize > hi {
+		return fmt.Errorf("memory size %d is outside %d-%d bytes", b.MemorySize, lo, hi)
+	}
+	return nil
+}
+
+func requireFile(path string) error {
+	stat, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("required file %q is missing or inaccessible: %w", path, err)
+	}
+	if stat.IsDir() {
+		return fmt.Errorf("required file %q is a directory", path)
+	}
+	return nil
+}

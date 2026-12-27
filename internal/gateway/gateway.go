@@ -130,15 +130,8 @@ func Start(opts Options) (_ *Gateway, err error) {
 			logrus.Warnf("network gateway: %v", err)
 		}
 	}()
-	g.wg.Add(2)
-	go func() {
-		defer g.wg.Done()
-		g.forward(g.guest, g.relay, p)
-	}()
-	go func() {
-		defer g.wg.Done()
-		g.forward(g.relay, g.guest, nil)
-	}()
+	g.wg.Go(func() { g.forward(g.guest, g.relay, p) })
+	g.wg.Go(func() { g.forward(g.relay, g.guest, nil) })
 	return g, nil
 }
 
@@ -207,7 +200,7 @@ func (g *Gateway) forward(src, dst net.Conn, p *policy) {
 	}
 }
 
-// VMFile returns the VM end of the link, for config.Network.File. It stays
+// VMFile returns the VM end of the link, for platform.Network.File. It stays
 // open until Close.
 func (g *Gateway) VMFile() *os.File { return g.vm }
 

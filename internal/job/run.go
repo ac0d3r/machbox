@@ -7,13 +7,11 @@ import (
 	"io"
 	"path/filepath"
 
-	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/db"
+	"github.com/ac0d3r/machbox/internal/baseline"
 	"github.com/ac0d3r/machbox/internal/gateway"
-	"github.com/ac0d3r/machbox/internal/host"
 	"github.com/ac0d3r/machbox/internal/platform"
 	"github.com/ac0d3r/machbox/internal/plugin"
-	"github.com/ac0d3r/machbox/internal/vm"
+	"github.com/ac0d3r/machbox/internal/run"
 
 	"github.com/sirupsen/logrus"
 )
@@ -23,7 +21,7 @@ type Options struct {
 	// Baseline is a UUID or unique name. Empty picks the only baseline that
 	// meets the workflow's requirements.
 	Baseline string
-	Boot     vm.BootOptions
+	Boot     run.BootOptions
 	// Echo, if not nil, also receives every step's output, with control
 	// characters replaced; logs keep the raw bytes.
 	Echo io.Writer
@@ -51,28 +49,28 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 		}
 		opts.Boot.Proxies = pxs
 	}
-	baseline, err := pickBaseline(opts.Baseline, wf.Requires)
+	base, err := pickBaseline(opts.Baseline, wf.Requires)
 	if err != nil {
 		return nil, err
 	}
-	if err := host.Platform.CheckBaseline(baseline); err != nil {
+	if err := base.Check(); err != nil {
 		return nil, err
 	}
-	j, err := New(p, wf, inputs, baseline)
+	j, err := New(p, wf, inputs, base)
 	if err != nil {
 		return nil, err
 	}
 	j.skipAttach = opts.SkipAttach
 	j.gui = opts.Boot.GUI
-	logrus.Infof("job %s: %s/%s on baseline %s (%s)", j.ID, p.Name, wf.Name, baseline.Name, baseline.UUID)
+	logrus.Infof("job %s: %s/%s on baseline %s (%s)", j.ID, p.Name, wf.Name, base.Name, base.UUID)
 
-	err = j.run(ctx, baseline, opts)
+	err = j.run(ctx, base, opts)
 	j.finish(err)
 	return j, err
 }
 
-func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
-	r, err := vm.NewRun(baseline)
+func (j *Job) run(ctx context.Context, base *baseline.Baseline, opts Options) error {
+	r, err := run.New(base)
 	if err != nil {
 		return err
 	}
@@ -88,26 +86,25 @@ func (j *Job) run(ctx context.Context, baseline *db.VM, opts Options) error {
 		opts.Boot.Capture = filepath.Join(j.Dir, captureName)
 	}
 
-	return r.Boot(ctx, opts.Boot, func(ctx context.Context, c *agent.Client, info agent.GuestInfo) error {
+	return r.Boot(ctx, opts.Boot, func(ctx context.Context, s *run.Session) error {
+		info := s.Info
 		j.Guest = &info
 		j.trySave()
-		// Only SIP can be read live; the rest is the baseline's record.
-		live := agent.WithSIP(baseline.Features, info.SIPDisabled)
-		if err := j.workflow.Requires.Check(info.OSVersion, live); err != nil {
+		if err := j.workflow.Requires.Check(info.OSVersion, s.Features); err != nil {
 			return fmt.Errorf("guest does not meet the workflow's requirements: %w", err)
 		}
-		user, err := host.Platform.WaitSession(ctx, c)
+		user, err := s.WaitLogin(ctx)
 		if err != nil {
 			return err
 		}
 		j.Guest.ConsoleUser = user
 		j.trySave()
-		wd, err := c.SetWorkdir(ctx)
+		wd, err := s.Client.SetWorkdir(ctx)
 		if err != nil {
 			return err
 		}
 		logrus.Debugf("guest workdir %s, share %s", wd.WorkPath, wd.SharePath)
-		return j.execute(ctx, c, wd, opts.Echo)
+		return j.execute(ctx, s.Client, wd, opts.Echo)
 	})
 }
 
@@ -144,9 +141,9 @@ func proxies(wf *plugin.Workflow, network platform.Network, allowLocal bool) ([]
 	return out, nil
 }
 
-func pickBaseline(identifier string, req plugin.Requires) (*db.VM, error) {
+func pickBaseline(identifier string, req plugin.Requires) (*baseline.Baseline, error) {
 	if identifier != "" {
-		b, err := vm.Resolve(identifier)
+		b, err := baseline.Resolve(identifier)
 		if err != nil {
 			return nil, err
 		}
@@ -156,14 +153,14 @@ func pickBaseline(identifier string, req plugin.Requires) (*db.VM, error) {
 		return b, nil
 	}
 
-	all, err := vm.List()
+	all, err := baseline.List()
 	if err != nil {
 		return nil, err
 	}
 	if len(all) == 0 {
 		return nil, errors.New("no imported baselines; run: machbox vm import <path.vbvm> <name>")
 	}
-	var ok []*db.VM
+	var ok []*baseline.Baseline
 	for i := range all {
 		if req.Check(all[i].OSVersion, all[i].Features) == nil {
 			ok = append(ok, &all[i])

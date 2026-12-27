@@ -513,3 +513,29 @@ func TestWorkflowNeedsSteps(t *testing.T) {
 		t.Error("a workflow without steps accepted")
 	}
 }
+
+func TestOutputsClash(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{"r", "r", true},
+		{"r", "./r", true},
+		{"r", "r/x", true},
+		{"d/x", "d", true},
+		{"d/x", "d/y", false},
+		{"r", "r.json", false},
+		{"", "", false},
+	} {
+		if got := outputsClash(tt.a, tt.b); got != tt.want {
+			t.Errorf("outputsClash(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+func TestRequiredInputEmpty(t *testing.T) {
+	wf := &Workflow{Inputs: Inputs{{Name: "sample", Type: InputFile, Required: true}}}
+	if _, err := wf.ParseArgs([]string{""}); err == nil {
+		t.Error("an empty required input was accepted")
+	}
+}

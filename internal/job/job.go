@@ -3,9 +3,10 @@
 // record, step logs and the outputs copied back from the guest:
 //
 //	job.json          inputs, guest, status of every step
-//	logs/<step>.log   step stdout (stderr is in the step error)
+//	logs/<step>.log   step stdout and stderr
 //	outputs/<path>    each step's declared output
 //	network.pcap      guest traffic, with --pcap
+//	machbox.log       machbox's own log during terminal sessions
 //	.lock             held while the job runs
 package job
 
@@ -20,11 +21,9 @@ import (
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/assets"
-	"github.com/ac0d3r/machbox/internal/db"
+	"github.com/ac0d3r/machbox/internal/baseline"
 	"github.com/ac0d3r/machbox/internal/plugin"
 	"github.com/ac0d3r/machbox/internal/sanitize"
-
-	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -98,15 +97,11 @@ type Job struct {
 
 // New validates inputs (as returned by Workflow.ParseArgs) and creates the
 // job directory under assets.JobsDir.
-func New(p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, baseline *db.VM) (*Job, error) {
-	id, err := newID()
-	if err != nil {
-		return nil, err
-	}
-	return create(filepath.Join(assets.JobsDir(), id), p, wf, inputs, baseline)
+func New(p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, base *baseline.Baseline) (*Job, error) {
+	return create(filepath.Join(assets.JobsDir(), newID()), p, wf, inputs, base)
 }
 
-func create(dir string, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, baseline *db.VM) (*Job, error) {
+func create(dir string, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, base *baseline.Baseline) (*Job, error) {
 	resolved := make(map[string]string, len(inputs))
 	for _, in := range wf.Inputs {
 		val := inputs[in.Name]
@@ -130,7 +125,7 @@ func create(dir string, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string
 		PluginVersion: p.Version,
 		Workflow:      wf.Name,
 		Inputs:        resolved,
-		Baseline:      BaselineRecord{UUID: baseline.UUID, Name: baseline.Name},
+		Baseline:      BaselineRecord{UUID: base.UUID, Name: base.Name},
 		Status:        StatusRunning,
 		StartedAt:     time.Now(),
 		plugin:        p,
@@ -183,9 +178,7 @@ func (j *Job) settle(err error) {
 			s.Status = StatusSkipped
 		}
 	}
-	if err := j.save(); err != nil {
-		logrus.Warnf("save job record: %v", err)
-	}
+	j.trySave()
 }
 
 func (j *Job) save() error {
@@ -211,10 +204,8 @@ func (j *Job) save() error {
 	return nil
 }
 
-func newID() (string, error) {
+func newID() string {
 	var b [3]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("generate job id: %w", err)
-	}
-	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b[:]), nil
+	_, _ = rand.Read(b[:]) // never fails
+	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b[:])
 }

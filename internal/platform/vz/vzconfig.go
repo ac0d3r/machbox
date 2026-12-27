@@ -1,7 +1,6 @@
 package vz
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -11,37 +10,49 @@ import (
 	vz "github.com/Code-Hex/vz/v4"
 )
 
-// The guest display, in pixels.
-const (
-	displayWidth         = int64(1920)
-	displayHeight        = int64(1200)
-	displayPixelsPerInch = int64(80)
-)
+// Config is what a guest system boots with; the rest is the same for all.
+type Config struct {
+	Platform   vz.PlatformConfiguration
+	BootLoader vz.BootLoader
+	CPUCount   uint
+	MemorySize uint64
+	// DiskPath is the boot disk, attached writable before any other.
+	DiskPath string
 
-// newVMConfig returns the configuration that boots bundle with opts.
-func newVMConfig(bundle *Bundle, opts platform.VMOptions) (*vz.VirtualMachineConfiguration, error) {
-	pcfg, err := newPlatformConf(bundle)
-	if err != nil {
-		return nil, fmt.Errorf("create platform configuration: %w", err)
-	}
-	bootloader, err := vz.NewMacOSBootLoader()
-	if err != nil {
-		return nil, fmt.Errorf("create macOS bootloader: %w", err)
-	}
-	vmcfg, err := vz.NewVirtualMachineConfiguration(bootloader, bundle.CPUCount, bundle.MemorySize)
+	// Display is shown by Machine.ShowGraphic; nil for none.
+	Display *Display
+	// PointingDevices are added to the USB one.
+	PointingDevices []vz.PointingDeviceConfiguration
+	// MACAddress is the network device's, if there is one.
+	MACAddress *vz.MACAddress
+
+	// WrapAgentConn, if set, wraps each connection to the guest agent, as
+	// the agent's listener does on its side.
+	WrapAgentConn func(net.Conn) net.Conn
+}
+
+// Display is a guest display, its size in pixels.
+type Display struct {
+	Device        vz.GraphicsDeviceConfiguration
+	Width, Height int64
+}
+
+// newVMConfig returns the configuration that boots cfg with opts.
+func newVMConfig(cfg Config, opts platform.VMOptions) (*vz.VirtualMachineConfiguration, error) {
+	vmcfg, err := vz.NewVirtualMachineConfiguration(cfg.BootLoader, cfg.CPUCount, cfg.MemorySize)
 	if err != nil {
 		return nil, fmt.Errorf("create virtual machine configuration: %w", err)
 	}
-	vmcfg.SetPlatformVirtualMachineConfiguration(pcfg)
+	vmcfg.SetPlatformVirtualMachineConfiguration(cfg.Platform)
 
-	if err := configureGraphics(vmcfg); err != nil {
-		return nil, err
+	if cfg.Display != nil {
+		vmcfg.SetGraphicsDevicesVirtualMachineConfiguration([]vz.GraphicsDeviceConfiguration{cfg.Display.Device})
 	}
 	// The boot disk first, writable.
-	if err := configureStorage(vmcfg, append([]platform.StorageDisk{{Path: bundle.DiskPath}}, opts.Disks...)); err != nil {
+	if err := configureStorage(vmcfg, append([]platform.StorageDisk{{Path: cfg.DiskPath}}, opts.Disks...)); err != nil {
 		return nil, err
 	}
-	if err := configurePointingDevices(vmcfg); err != nil {
+	if err := configurePointingDevices(vmcfg, cfg.PointingDevices); err != nil {
 		return nil, err
 	}
 	if err := configureKeyboard(vmcfg); err != nil {
@@ -56,7 +67,7 @@ func newVMConfig(bundle *Bundle, opts platform.VMOptions) (*vz.VirtualMachineCon
 	if err := configureFileSystemDevice(vmcfg, opts.Shares); err != nil {
 		return nil, err
 	}
-	if err := configureNetwork(vmcfg, opts.Network); err != nil {
+	if err := configureNetwork(vmcfg, opts.Network, cfg.MACAddress); err != nil {
 		return nil, err
 	}
 
@@ -68,20 +79,6 @@ func newVMConfig(bundle *Bundle, opts platform.VMOptions) (*vz.VirtualMachineCon
 		return nil, errors.New("invalid virtual machine configuration")
 	}
 	return vmcfg, nil
-}
-
-func configureGraphics(vmcfg *vz.VirtualMachineConfiguration) error {
-	dev, err := vz.NewMacGraphicsDeviceConfiguration()
-	if err != nil {
-		return fmt.Errorf("create graphics device configuration: %w", err)
-	}
-	display, err := vz.NewMacGraphicsDisplayConfiguration(displayWidth, displayHeight, displayPixelsPerInch)
-	if err != nil {
-		return fmt.Errorf("create graphics display configuration: %w", err)
-	}
-	dev.SetDisplays(display)
-	vmcfg.SetGraphicsDevicesVirtualMachineConfiguration([]vz.GraphicsDeviceConfiguration{dev})
-	return nil
 }
 
 func configureStorage(vmcfg *vz.VirtualMachineConfiguration, disks []platform.StorageDisk) error {
@@ -101,17 +98,12 @@ func configureStorage(vmcfg *vz.VirtualMachineConfiguration, disks []platform.St
 	return nil
 }
 
-func configurePointingDevices(vmcfg *vz.VirtualMachineConfiguration) error {
+func configurePointingDevices(vmcfg *vz.VirtualMachineConfiguration, more []vz.PointingDeviceConfiguration) error {
 	usbPointer, err := vz.NewUSBScreenCoordinatePointingDeviceConfiguration()
 	if err != nil {
 		return fmt.Errorf("create USB pointing device configuration: %w", err)
 	}
-	devices := []vz.PointingDeviceConfiguration{usbPointer}
-	// Optional: not every macOS version offers it.
-	if trackpad, err := vz.NewMacTrackpadConfiguration(); err == nil {
-		devices = append(devices, trackpad)
-	}
-	vmcfg.SetPointingDevicesVirtualMachineConfiguration(devices)
+	vmcfg.SetPointingDevicesVirtualMachineConfiguration(append([]vz.PointingDeviceConfiguration{usbPointer}, more...))
 	return nil
 }
 
@@ -169,7 +161,7 @@ func configureFileSystemDevice(vmcfg *vz.VirtualMachineConfiguration, shares []p
 	return nil
 }
 
-func configureNetwork(vmcfg *vz.VirtualMachineConfiguration, n platform.Network) error {
+func configureNetwork(vmcfg *vz.VirtualMachineConfiguration, n platform.Network, mac *vz.MACAddress) error {
 	if !n.Enable {
 		return nil
 	}
@@ -197,25 +189,9 @@ func configureNetwork(vmcfg *vz.VirtualMachineConfiguration, n platform.Network)
 	if err != nil {
 		return fmt.Errorf("create virtio network device configuration: %w", err)
 	}
-	mac, err := appleMACAddress()
-	if err != nil {
-		return err
+	if mac != nil {
+		dev.SetMACAddress(mac)
 	}
-	dev.SetMACAddress(mac)
 	vmcfg.SetNetworkDevicesVirtualMachineConfiguration([]*vz.VirtioNetworkDeviceConfiguration{dev})
 	return nil
-}
-
-// appleMACAddress returns a random address under an Apple OUI: vz's default
-// locally administered one gives the VM away.
-func appleMACAddress() (*vz.MACAddress, error) {
-	addr := net.HardwareAddr{0x3c, 0x22, 0xfb, 0, 0, 0}
-	if _, err := rand.Read(addr[3:]); err != nil {
-		return nil, fmt.Errorf("generate MAC address: %w", err)
-	}
-	mac, err := vz.NewMACAddress(addr)
-	if err != nil {
-		return nil, fmt.Errorf("create MAC address: %w", err)
-	}
-	return mac, nil
 }

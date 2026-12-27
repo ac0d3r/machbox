@@ -1,0 +1,47 @@
+package agent
+
+import "slices"
+
+// Features a baseline can have. The agent itself is one; the rest are what
+// the agent's check finds in the guest.
+const (
+	FeatureAgent     = "agent"
+	FeatureAutologin = "autologin"
+	FeatureRosetta   = "rosetta"
+	FeatureCLT       = "clt"
+	// FeatureFullDiskAccess: the agent may read anything TCC guards, the
+	// share included. Implied with SIP off.
+	FeatureFullDiskAccess = "full-disk-access"
+	FeatureSIPDisabled    = "sip-disabled"
+)
+
+// Features is every known feature, in display order.
+var Features = []string{
+	FeatureAgent, FeatureAutologin, FeatureRosetta, FeatureCLT, FeatureFullDiskAccess, FeatureSIPDisabled,
+}
+
+// KnownFeature reports whether name is in Features.
+func KnownFeature(name string) bool {
+	return slices.Contains(Features, name)
+}
+
+// WithSIP returns features with sip-disabled set to match sipDisabled, as
+// the live guest reports it.
+func WithSIP(features []string, sipDisabled bool) []string {
+	out := slices.DeleteFunc(slices.Clone(features), func(f string) bool { return f == FeatureSIPDisabled })
+	if sipDisabled {
+		out = append(out, FeatureSIPDisabled)
+	}
+	return out
+}
+
+// CheckReport is what the agent's check finds (GET /v1/check).
+type CheckReport struct {
+	AgentVersion  string `json:"agent_version"`
+	ConsoleUser   string `json:"console_user,omitempty"`
+	AutoLoginUser string `json:"autologin_user,omitempty"`
+	FileVault     bool   `json:"filevault"`
+	SIPDisabled   bool   `json:"sip_disabled"`
+	// Features is what is in place, out of Features less agent.
+	Features []string `json:"features"`
+}

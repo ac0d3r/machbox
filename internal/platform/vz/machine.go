@@ -1,7 +1,11 @@
+// Package vz runs VMs on Apple's Virtualization.framework. It knows no guest
+// system; internal/guest does.
 package vz
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"time"
 
@@ -12,50 +16,52 @@ import (
 )
 
 // stateCheckInterval bounds how late a stop is noticed if its state
-// notification is dropped.
+// notification is dropped or none can be had.
 const stateCheckInterval = time.Second
 
-// machine is a VM on Virtualization.framework.
-type machine struct {
-	vm *vz.VirtualMachine
+// Machine is a VM on Virtualization.framework.
+type Machine struct {
+	vm      *vz.VirtualMachine
+	display *Display
+	wrap    func(net.Conn) net.Conn
 
 	vsockMu sync.Mutex // serializes host→guest Connect
 
-	stateWatchOnce sync.Once
-	shutdownOnce   sync.Once
-	shutdownCh     chan struct{}
+	shutdownOnce sync.Once
+	shutdownCh   chan struct{}
+
+	letSleep func() // set once started
 }
 
-func newMachine(bundle *Bundle, opts platform.VMOptions) (*machine, error) {
-	cfg, err := newVMConfig(bundle, opts)
+var _ platform.Machine = (*Machine)(nil)
+
+// NewMachine returns the VM that boots cfg with opts.
+func NewMachine(cfg Config, opts platform.VMOptions) (*Machine, error) {
+	vmcfg, err := newVMConfig(cfg, opts)
 	if err != nil {
 		return nil, fmt.Errorf("create vm configuration: %w", err)
 	}
-	vm, err := vz.NewVirtualMachine(cfg)
+	vm, err := vz.NewVirtualMachine(vmcfg)
 	if err != nil {
 		return nil, fmt.Errorf("create virtual machine: %w", err)
 	}
 
-	return &machine{
+	return &Machine{
 		vm:         vm,
+		display:    cfg.Display,
+		wrap:       cfg.WrapAgentConn,
 		shutdownCh: make(chan struct{}),
 	}, nil
 }
 
-func (i *machine) startStateWatcher() {
-	i.stateWatchOnce.Do(func() {
-		go i.handleStateChanges()
-	})
-}
-
-func (i *machine) handleStateChanges() {
+func (m *Machine) handleStateChanges() {
 	ch := make(chan vz.VirtualMachineState, 4)
-	stop, err := i.vm.StateChangedNotify(ch)
+	stop, err := m.vm.StateChangedNotify(ch)
 	if err != nil {
-		logrus.Warnf("watch VM state: %v", err)
-		return
+		logrus.Warnf("watch VM state, polling only: %v", err)
+	} else {
+		defer stop()
 	}
-	defer stop()
 
 	// Runs until the VM stops, also after the caller's context is cancelled:
 	// callers stop the VM then and wait on AlreadyShutdown.
@@ -64,9 +70,9 @@ func (i *machine) handleStateChanges() {
 	for {
 		// Notifications may be dropped or stale, so State() is authoritative;
 		// checking it first also covers a stop before registration.
-		if i.vm.State() == vz.VirtualMachineStateStopped {
+		if m.vm.State() == vz.VirtualMachineStateStopped {
 			logrus.Debug("VM stopped")
-			i.setShutdownState()
+			m.setShutdownState()
 			return
 		}
 
@@ -80,17 +86,21 @@ func (i *machine) handleStateChanges() {
 	}
 }
 
-func (i *machine) Start() error {
-	if err := i.vm.Start(); err != nil {
+func (m *Machine) Start() error {
+	if err := m.vm.Start(); err != nil {
 		return fmt.Errorf("start VM: %w", err)
 	}
-	i.startStateWatcher()
+	m.letSleep = keepAwake()
+	go m.handleStateChanges()
 	return nil
 }
 
-func (i *machine) ShowGraphic() error {
-	w, h := fitWindow(float64(displayWidth), float64(displayHeight))
-	if err := i.vm.StartGraphicApplication(
+func (m *Machine) ShowGraphic() error {
+	if m.display == nil {
+		return errors.New("the VM has no display")
+	}
+	w, h := fitWindow(float64(m.display.Width), float64(m.display.Height))
+	if err := m.vm.StartGraphicApplication(
 		w,
 		h,
 		vz.WithWindowTitle("machbox"),
@@ -101,21 +111,24 @@ func (i *machine) ShowGraphic() error {
 	return nil
 }
 
-func (i *machine) setShutdownState() {
-	i.shutdownOnce.Do(func() {
-		close(i.shutdownCh)
+func (m *Machine) setShutdownState() {
+	m.shutdownOnce.Do(func() {
+		close(m.shutdownCh)
+		if m.letSleep != nil {
+			m.letSleep()
+		}
 	})
 }
 
-func (i *machine) Shutdown() error {
-	if i.vm.State() == vz.VirtualMachineStateStopped {
-		i.setShutdownState()
+func (m *Machine) Shutdown() error {
+	if m.vm.State() == vz.VirtualMachineStateStopped {
+		m.setShutdownState()
 		return nil
 	}
 	logrus.Debug("Stopping VM")
-	return i.vm.Stop()
+	return m.vm.Stop()
 }
 
-func (i *machine) AlreadyShutdown() <-chan struct{} {
-	return i.shutdownCh
+func (m *Machine) AlreadyShutdown() <-chan struct{} {
+	return m.shutdownCh
 }

@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/ac0d3r/machbox/internal/gateway"
 	"github.com/ac0d3r/machbox/internal/job"
@@ -102,8 +100,7 @@ func newRunCommand() *cobra.Command {
 				opts.Echo = cmd.ErrOrStderr()
 			}
 
-			// SIGHUP too: closing the terminal ends the run cleanly.
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			ctx, stop := interruptible(cmd)
 			defer stop()
 			j, err := job.Run(ctx, p, wf, inputs, opts)
 			if j != nil {
@@ -118,7 +115,7 @@ func newRunCommand() *cobra.Command {
 	cmd.Flags().StringVar(&network, "network", "",
 		fmt.Sprintf("guest network: none, %s (default: the workflow's network, else none)", strings.Join(platform.NetworkModes, ", ")))
 	cmd.Flags().StringVar(&egress, "egress", "",
-		fmt.Sprintf("with --network %s, what the guest reaches: %s (default: the workflow's egress, else none)",
+		fmt.Sprintf("with --network %s, what the guest reaches: %s (default: the workflow's egress, or none if it sets none or --network is given)",
 			platform.NetworkGateway, gateway.EgressNames))
 	cmd.Flags().BoolVar(&opts.Capture, "pcap", false,
 		fmt.Sprintf("save guest traffic to network.pcap in the job directory (needs --network %s)", platform.NetworkGateway))

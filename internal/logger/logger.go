@@ -1,3 +1,4 @@
+// Package logger sets up machbox's log.
 package logger
 
 import (

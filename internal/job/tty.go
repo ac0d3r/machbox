@@ -56,8 +56,9 @@ func runTTY(ctx context.Context, g ttyGuest, in *os.File, out io.Writer, user, w
 	if err != nil {
 		return 0, err
 	}
+	// Closing can wait on the guest to read the rest: not here.
 	var once sync.Once
-	closeStream := func() { once.Do(func() { _ = stream.Close() }) }
+	closeStream := func() { once.Do(func() { go func() { _ = stream.Close() }() }) }
 	defer closeStream()
 	stop := context.AfterFunc(ctx, closeStream)
 	defer stop()

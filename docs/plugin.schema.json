@@ -145,7 +145,7 @@
           "enum": ["string", "file", "boolean"],
           "default": "string"
         },
-        "required": { "type": "boolean" },
+        "required": { "type": "boolean", "description": "The input must be given, and not empty." },
         "default": { "type": ["string", "number", "boolean"] },
         "values": {
           "description": "The only values a string input accepts.",
@@ -183,7 +183,7 @@
           "default": false
         },
         "output": {
-          "description": "File the step writes, relative to the workdir; copied back to the job directory.",
+          "description": "File the step writes, relative to the workdir; copied back to the job directory. Not the same as, or inside, another step's.",
           "type": "string"
         },
         "timeout": {

@@ -224,3 +224,28 @@ func TestInstallRejects(t *testing.T) {
 		t.Errorf("store left %d entries behind", len(entries))
 	}
 }
+
+func TestInterruptedInstallLeavesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/repos/") {
+			_, _ = w.Write([]byte(`{"tag_name":"v1","assets":[{"name":"p.tar.gz","browser_download_url":"` + srv.URL + `/p"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte("part"))
+		_ = http.NewResponseController(w).Flush()
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	s := &Store{Dir: t.TempDir(), API: srv.URL}
+	if _, err := s.Install(ctx, "github.com/owner/p", "", false); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+	if left, _ := os.ReadDir(s.Dir); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}

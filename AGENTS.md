@@ -16,8 +16,12 @@ it before changing runs, the guest agent, the network or the plugin contract.
   need a run against a baseline: the demo plugin in `testdata/` has workflows
   for that.
 
-- Code specific to macOS goes in `internal/platform/vz` (host) or
-  `guest-agent/macos` (guest); elsewhere, use `host.Platform`.
+- Code about VMs on the Mac goes in `internal/platform/vz`; other code that
+  only works on a Mac host goes next to its one user, in a `_darwin.go` file.
+  Code specific to a guest system goes in `internal/guest/<system>` (host side)
+  or `guest-agent/<system>` (in the guest). What only runs in the guest stays in
+  `guest-agent`; `internal/agent` is the protocol and the host's client.
+  Elsewhere, use `platform.Machine` and `Baseline.Guest`.
 
 ## Trust boundaries: keep these invariants
 

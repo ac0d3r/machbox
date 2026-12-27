@@ -8,7 +8,7 @@ import SystemConfiguration
 
 let agentPath = "/usr/local/libexec/machbox-guest"
 let agentLabel = "dev.machbox.guest"
-/// agent.CheckFile. Setup does not check itself: TCC would judge Full Disk
+/// checkFile in check.go. Setup does not check itself: TCC would judge Full Disk
 /// Access by Setup's grant, not the agent's.
 let checkFile = "/var/run/dev.machbox.guest.check.json"
 

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/host"
 	"github.com/ac0d3r/machbox/internal/plugin"
 	"github.com/ac0d3r/machbox/internal/sanitize"
 
@@ -121,7 +120,8 @@ func (j *Job) execute(ctx context.Context, g Guest, wd agent.WorkDir, echo io.Wr
 		}
 		err := j.runStep(ctx, g, wd, st, rec, vars, echo)
 		vars.Statuses[st.ID] = string(rec.Status)
-		if err != nil && !st.ContinueOnError && firstErr == nil {
+		// A run that is stopping fails even in a step it may continue after.
+		if err != nil && (!st.ContinueOnError || ctx.Err() != nil) && firstErr == nil {
 			firstErr = fmt.Errorf("step %s: %w", st.ID, err)
 		}
 		if st.Attach.Enabled && ctx.Err() != nil {
@@ -293,7 +293,7 @@ func (j *Job) pullOutput(ctx context.Context, g Guest, wd agent.WorkDir, name st
 	case n > MaxOutputSize:
 		return "", fmt.Errorf("output %s is larger than %d bytes", name, int64(MaxOutputSize))
 	}
-	if err := host.Platform.MarkUntrusted(tmp.Name()); err != nil {
+	if err := markUntrusted(tmp.Name()); err != nil {
 		return "", fmt.Errorf("mark output %s: %w", name, err)
 	}
 	if err := os.Rename(tmp.Name(), dst); err != nil {

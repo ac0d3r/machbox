@@ -3,6 +3,9 @@ package job
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -10,8 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ac0d3r/machbox/guest-agent/server"
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/db"
+	"github.com/ac0d3r/machbox/internal/baseline"
 	"github.com/ac0d3r/machbox/internal/plugin"
 
 	"golang.org/x/sys/unix"
@@ -104,12 +108,12 @@ func TestExecuteWorkflow(t *testing.T) {
 	assertFile(t, filepath.Join(j.Dir, "outputs", "out", "report.json"),
 		`{"name":"Sample.bin"}`+"\n"+`{"partial":true}`+"\n")
 	assertFile(t, filepath.Join(j.Dir, "logs", "static.log"), "static on "+filepath.Join(wd.SharePath, "inputs", "sample", "Sample.bin")+" (none)\n")
-	if _, err := os.Stat(filepath.Join(wd.WorkPath, "inputs")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(wd.WorkPath, "inputs")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("inputs copied into the workdir: %v", err)
 	}
 	assertFile(t, filepath.Join(j.Dir, "logs", "slow.log"), "slow\n")
 	assertFile(t, filepath.Join(j.Dir, "logs", "cleanup.log"), "cleanup in "+wd.WorkPath+" after failed skipped\n")
-	if _, err := os.Stat(filepath.Join(j.Dir, "logs", "after.log")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(j.Dir, "logs", "after.log")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("skipped step has a log: %v", err)
 	}
 	if got, _ := os.ReadFile(sample); string(got) != "MZ" {
@@ -168,7 +172,7 @@ func runLocal(t *testing.T, pluginDir, workflow string, args []string) (*Job, ag
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := create(filepath.Join(t.TempDir(), "job"), p, wf, inputs, &db.VM{UUID: "u", Name: "b"})
+	j, err := create(filepath.Join(t.TempDir(), "job"), p, wf, inputs, &baseline.Baseline{UUID: "u", Name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +207,7 @@ func startAgent(t *testing.T) *agent.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &agent.Server{Info: func() (agent.GuestInfo, error) { return agent.GuestInfo{}, nil }}
+	srv := &server.Server{Info: func() (agent.GuestInfo, error) { return agent.GuestInfo{}, nil }}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx, ln) }()
@@ -239,5 +243,39 @@ func assertFile(t *testing.T, name, want string) {
 	}
 	if string(got) != want {
 		t.Errorf("%s = %q, want %q", name, got, want)
+	}
+}
+
+// interruptedGuest is a guest whose run is cancelled during a step.
+type interruptedGuest struct {
+	Guest
+	cancel context.CancelFunc
+}
+
+func (g interruptedGuest) CopyTask(ctx context.Context, _ *agent.Task, _ io.Writer) error {
+	g.cancel()
+	return ctx.Err()
+}
+
+func TestInterruptedLastStepFailsJob(t *testing.T) {
+	p, err := plugin.Parse([]byte(`manifest_version: 1
+name: demo
+workflows:
+  w:
+    steps: [{id: a, run: [x], continue_on_error: true}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := create(filepath.Join(t.TempDir(), "job"), p, p.Workflows["w"], nil, &baseline.Baseline{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = j.execute(ctx, interruptedGuest{cancel: cancel}, agent.WorkDir{}, nil)
+	j.finish(err)
+	if !errors.Is(err, context.Canceled) || j.Status != StatusFailed {
+		t.Errorf("err = %v, status = %s; want context.Canceled, failed", err, j.Status)
 	}
 }

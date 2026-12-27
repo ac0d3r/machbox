@@ -47,15 +47,20 @@ func TestEscaper(t *testing.T) {
 }
 
 // stuckStream is a guest that stopped reading: writes block, and reads
-// wait, until it is closed.
+// wait, until it is closed; closing it then takes linger.
 type stuckStream struct {
 	closed chan struct{}
 	once   sync.Once
+	linger time.Duration
 }
 
 func (s *stuckStream) Read([]byte) (int, error)  { <-s.closed; return 0, io.EOF }
 func (s *stuckStream) Write([]byte) (int, error) { <-s.closed; return 0, io.ErrClosedPipe }
-func (s *stuckStream) Close() error              { s.once.Do(func() { close(s.closed) }); return nil }
+func (s *stuckStream) Close() error {
+	s.once.Do(func() { close(s.closed) })
+	time.Sleep(s.linger)
+	return nil
+}
 
 type stuckGuest struct {
 	Guest
@@ -86,7 +91,7 @@ func keyboard(t *testing.T) (ptmx, tty *os.File) {
 func TestDisconnectWhileGuestIsStuck(t *testing.T) {
 	ptmx, tty := keyboard(t)
 
-	g := stuckGuest{stream: &stuckStream{closed: make(chan struct{})}}
+	g := stuckGuest{stream: &stuckStream{closed: make(chan struct{}), linger: 10 * time.Second}}
 	done := make(chan error, 1)
 	go func() {
 		_, err := runTTY(context.Background(), g, tty, io.Discard, "u", "/w", []string{"/bin/sh"}, nil)

@@ -8,7 +8,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/ac0d3r/machbox/guest-agent/macos"
 	"github.com/ac0d3r/machbox/internal/agent"
 )
 
@@ -24,12 +23,12 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := macos.NewServer()
+	srv := newServer()
 	// Replace the last agent's report now: it may claim a grant this build
 	// lacks, and Setup should not wait for the host to ask.
 	go func() { _, _ = srv.Check() }()
 
-	ln, err := macos.Listen()
+	ln, err := listen()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "vsock listen: %v\n", err)
 		return 1

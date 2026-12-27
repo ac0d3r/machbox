@@ -390,6 +390,9 @@ func (s *Store) install(ctx context.Context, repo string, rel *release) (*Instal
 		return nil, err
 	}
 
+	if err := ctx.Err(); err != nil { // interrupted while extracting
+		return nil, err
+	}
 	dst := s.Path(repo)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return nil, err

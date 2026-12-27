@@ -3,7 +3,7 @@ package assets
 import (
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -20,7 +20,7 @@ func dirNames(t *testing.T, dir string) []string {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 
@@ -76,7 +76,7 @@ func TestExtractContentAddressed(t *testing.T) {
 		t.Fatal("different content reused the same path")
 	}
 	want := []string{".guest-fresh.tmp", filepath.Base(p2), "other.txt"}
-	sort.Strings(want)
+	slices.Sort(want)
 	if got := dirNames(t, dir); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("dir = %v, want %v", got, want)
 	}
