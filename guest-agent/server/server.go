@@ -1,4 +1,7 @@
-package agent
+// Package server is the guest agent's HTTP API, the same for every guest
+// system: the guest side of internal/agent. The host never imports it but in
+// tests.
+package server
 
 import (
 	"bytes"
@@ -17,6 +20,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/ac0d3r/machbox/internal/agent"
 )
 
 const (
@@ -24,19 +29,18 @@ const (
 	// After a task is killed, Wait gives up on its stdout/stderr pipes after
 	// this long; children it spawned (e.g. a sample's) may still hold them.
 	taskWaitDelay = 2 * time.Second
-	// maxBody caps a JSON body either side reads.
-	maxBody = 1 << 20
 )
 
 // Server is the guest-agent HTTP API. The funcs are what depends on the
 // guest system.
 type Server struct {
-	Info       func() (GuestInfo, error)
-	Check      func() (CheckReport, error)
+	// Info describes the guest; the server adds its IPs.
+	Info       func() (agent.GuestInfo, error)
+	Check      func() (agent.CheckReport, error)
 	MountShare func(sharePath string) error
 
-	// LoginShell returns the login shell of user, a ValidUserName, for
-	// terminal sessions; if nil, it is /bin/sh.
+	// LoginShell returns the login shell of user, a valid user name, for
+	// terminal sessions.
 	LoginShell func(user string) string
 	// UserTempDir returns a user's own temporary directory, asked as that
 	// user (cred; nil: the agent's own), for TMPDIR; nil or "" sets none.
@@ -65,13 +69,13 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 // Handler returns the agent's HTTP routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+pathInfo, s.handleInfo)
-	mux.HandleFunc("GET "+pathCheck, s.handleCheck)
-	mux.HandleFunc("POST "+pathWorkDir, s.handleWorkDir)
-	mux.HandleFunc("POST "+pathExec, s.handleExec)
-	mux.HandleFunc("POST "+pathExecStream, s.handleExecStream)
-	mux.HandleFunc("GET "+pathFiles, s.handleFile)
-	mux.HandleFunc("POST "+pathTTY, s.handleTTY)
+	mux.HandleFunc("GET "+agent.PathInfo, s.handleInfo)
+	mux.HandleFunc("GET "+agent.PathCheck, s.handleCheck)
+	mux.HandleFunc("POST "+agent.PathWorkDir, s.handleWorkDir)
+	mux.HandleFunc("POST "+agent.PathExec, s.handleExec)
+	mux.HandleFunc("POST "+agent.PathExecStream, s.handleExecStream)
+	mux.HandleFunc("GET "+agent.PathFiles, s.handleFile)
+	mux.HandleFunc("POST "+agent.PathTTY, s.handleTTY)
 	return mux
 }
 
@@ -130,14 +134,11 @@ func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("collect guest info: %w", err))
 		return
 	}
+	info.IPs = interfaceIPs()
 	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) handleCheck(w http.ResponseWriter, _ *http.Request) {
-	if s.Check == nil {
-		writeError(w, http.StatusNotFound, errors.New("no check in this agent"))
-		return
-	}
 	r, err := s.Check()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("check guest: %w", err))
@@ -147,11 +148,11 @@ func (s *Server) handleCheck(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleWorkDir(w http.ResponseWriter, r *http.Request) {
-	var wd WorkDir
+	var wd agent.WorkDir
 	if !readJSON(w, r, &wd) {
 		return
 	}
-	if wd.SharePath != "" && s.MountShare != nil {
+	if wd.SharePath != "" {
 		if err := s.MountShare(wd.SharePath); err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Errorf("mount share: %w", err))
 			return
@@ -168,7 +169,7 @@ func (s *Server) handleWorkDir(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
-	var task Task
+	var task agent.Task
 	if !readJSON(w, r, &task) {
 		return
 	}
@@ -180,7 +181,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 	if task.CombinedOutput {
 		run = cmd.CombinedOutput
 	}
-	var ret TaskResult
+	var ret agent.TaskResult
 	if out, err := run(); err != nil {
 		ret.Error = execErr(err)
 		if task.CombinedOutput {
@@ -197,7 +198,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 // reports how it ended in trailers, since the status line is already sent
 // by then. A task that cannot be started is a plain HTTP error.
 func (s *Server) handleExecStream(w http.ResponseWriter, r *http.Request) {
-	var task Task
+	var task agent.Task
 	if !readJSON(w, r, &task) {
 		return
 	}
@@ -220,7 +221,7 @@ func (s *Server) handleExecStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Trailer", trailerTaskError+", "+trailerTaskTimedOut)
+	w.Header().Set("Trailer", agent.TrailerTaskError+", "+agent.TrailerTaskTimedOut)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
@@ -270,11 +271,11 @@ func (s *Server) handleExecStream(w http.ResponseWriter, r *http.Request) {
 			msg = fmt.Sprintf("%s (stderr: %s)", msg, s)
 		}
 	}
-	w.Header().Set(trailerTaskError, msg)
-	w.Header().Set(trailerTaskTimedOut, strconv.FormatBool(timedOut))
+	w.Header().Set(agent.TrailerTaskError, msg)
+	w.Header().Set(agent.TrailerTaskTimedOut, strconv.FormatBool(timedOut))
 }
 
-func taskContext(parent context.Context, task *Task) (context.Context, context.CancelFunc) {
+func taskContext(parent context.Context, task *agent.Task) (context.Context, context.CancelFunc) {
 	timeout := defaultTaskTimeout
 	if task.Timeout > 0 {
 		timeout = time.Duration(task.Timeout) * time.Second
@@ -282,7 +283,7 @@ func taskContext(parent context.Context, task *Task) (context.Context, context.C
 	return context.WithTimeout(parent, timeout)
 }
 
-func taskCommand(ctx context.Context, task *Task) *exec.Cmd {
+func taskCommand(ctx context.Context, task *agent.Task) *exec.Cmd {
 	name := task.Command
 	pathEnv, hasPath := lookupEnv(task.Env, "PATH")
 	var lookErr error
@@ -337,7 +338,7 @@ func execErr(err error) string {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, agent.MaxBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("decode request: %w", err))
@@ -355,5 +356,5 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, apiError{Error: err.Error()})
+	writeJSON(w, status, agent.APIError{Error: err.Error()})
 }

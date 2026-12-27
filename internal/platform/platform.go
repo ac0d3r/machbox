@@ -1,67 +1,50 @@
-// Package platform is what machbox needs from the host (Platform, Machine)
-// and from the systems it runs as guests there (GuestOS). Hosts are in
-// packages below this one (vz), guest systems in internal/guest; the rest of
-// machbox gets them from package host.
+// Package platform is what machbox needs of a VM (Machine) and of a system
+// it runs as a guest (GuestOS). VMs are in platform/vz, guest systems in
+// internal/guest; package baseline picks a baseline's.
 package platform
 
 import (
 	"context"
 	"net"
-	"os"
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/db"
 
 	"github.com/sirupsen/logrus"
 )
 
-// Platform is one kind of host.
-type Platform interface {
-	// CloneFile makes name, which must not exist, in dst from the open
-	// file in, sharing its blocks, with mode perm and nothing else a copy
-	// would not carry. On error, nothing is left and the caller copies.
-	CloneFile(in *os.File, dst *os.Root, name string, perm os.FileMode) error
-	// MarkUntrusted marks a file that came from a guest, so the host's
-	// system treats it with care.
-	MarkUntrusted(path string) error
-	// KeepAwake keeps the host from idle-sleeping, which would pause the
-	// guest, until the returned func is called or machbox exits.
-	KeepAwake() func()
-}
-
 // GuestOS is one system machbox runs as a guest. A baseline is a directory
 // whose files only its system knows.
 type GuestOS interface {
-	// ImportBaseline makes the baseline dir, which must not exist, from the
-	// VM at src, which it never modifies.
+	// ImportBaseline makes a baseline in the directory dir (which must exist
+	// and be empty) from the VM at src, which it never modifies.
 	ImportBaseline(src, dir string) error
-	// CloneBaseline makes the baseline dst, which must not exist, from src.
-	CloneBaseline(src, dst string) error
-	// Snapshot makes what a run boots, in the directory dir (which must
-	// exist), from a baseline. What the run writes never reaches it.
+	// Snapshot makes a copy of a baseline, for a run to boot or to be a
+	// baseline of its own, in the directory dir (which must exist and be
+	// empty). What is written to one never reaches the other.
 	Snapshot(baseline, dir string) error
 	// Setup boots the baseline dir itself, for the guest agent to be
 	// installed or updated, and returns what is then in place.
-	Setup(ctx context.Context, dir string, purpose SetupPurpose) (*SetupResult, error)
+	Setup(ctx context.Context, dir string) (*SetupResult, error)
 	// NewMachine returns a VM that boots the baseline or snapshot dir.
 	NewMachine(dir string, opts VMOptions) (Machine, error)
 
-	// CheckBaseline fails when no job could work on the baseline.
-	CheckBaseline(b *db.VM) error
+	// CheckBaseline fails when no job could work on a baseline with the
+	// recorded features. The caller adds which baseline it is.
+	CheckBaseline(features []string) error
+	// LiveFeatures returns the features of a booted guest: those recorded
+	// for its baseline, corrected by what info, read live, tells.
+	LiveFeatures(recorded []string, info agent.GuestInfo) []string
 	// WaitSession waits until the booted guest is ready for a job's steps,
-	// and returns the user its terminal sessions run as.
-	WaitSession(ctx context.Context, g Guest) (string, error)
-}
-
-// Guest is what WaitSession asks of a booted guest: agent.Client.
-type Guest interface {
-	Info(ctx context.Context) (agent.GuestInfo, error)
+	// and returns the user its terminal sessions run as. info asks the
+	// guest: agent.Client.Info.
+	WaitSession(ctx context.Context, info func(context.Context) (agent.GuestInfo, error)) (string, error)
 }
 
 // Machine is one VM.
 type Machine interface {
-	// Start boots the VM and returns once it runs.
+	// Start boots the VM and returns once it runs. The host does not
+	// idle-sleep, which would pause the guest, until the VM has stopped.
 	Start() error
 	// ShowGraphic shows the VM's display in a window until the window is
 	// closed or the VM stops. Call it on the main thread.
@@ -73,14 +56,6 @@ type Machine interface {
 	// AlreadyShutdown is closed once the VM has stopped, for any reason.
 	AlreadyShutdown() <-chan struct{}
 }
-
-// SetupPurpose is why a baseline is set up.
-type SetupPurpose int
-
-const (
-	PurposeImport SetupPurpose = iota
-	PurposeReconfigure
-)
 
 // SetupResult is what a finished setup records about the baseline.
 type SetupResult struct {

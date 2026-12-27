@@ -116,7 +116,14 @@ func (l *listener) Accept() (net.Conn, error) {
 	}
 }
 
-// accept returns nil, nil for a connection it refused.
+// acceptError wraps an error of accept(2) as package net does. net/http stops
+// serving, and with it the agent, on any error it cannot tell is temporary,
+// such as running out of file descriptors.
+func acceptError(a net.Addr, err error) error {
+	return &net.OpError{Op: "accept", Net: "vsock", Addr: a, Err: os.NewSyscallError("accept", err)}
+}
+
+// accept returns nil, nil for a connection that was refused or is gone.
 func (l *listener) accept() (net.Conn, error) {
 	var (
 		nfd  int
@@ -141,14 +148,18 @@ func (l *listener) accept() (net.Conn, error) {
 		}
 		return nil, err
 	}
+	if errors.Is(aerr, unix.ECONNABORTED) { // it hung up before it was accepted
+		return nil, nil
+	}
 	if aerr != nil {
-		return nil, fmt.Errorf("accept: %w", aerr)
+		return nil, acceptError(l.Addr(), aerr)
 	}
 
 	vm, ok := peer.(*unix.SockaddrVM)
 	if !ok {
 		_ = unix.Close(nfd)
-		return nil, fmt.Errorf("peer is not SockaddrVM: %T", peer)
+		fmt.Fprintf(os.Stderr, "vsock: refused connection from a %T\n", peer)
+		return nil, nil
 	}
 	if vm.CID != unix.VMADDR_CID_HOST {
 		_ = unix.Close(nfd)

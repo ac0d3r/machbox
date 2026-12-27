@@ -15,7 +15,7 @@ flowchart LR
         direction TB
         CLI["CLI<br>cmd"]
         Job["jobs<br>internal/job"]
-        Run["runs and boot<br>internal/vm · internal/guest/macos · internal/platform/vz"]
+        Run["runs and boot<br>internal/run · internal/guest/macos · internal/platform/vz"]
         GW["network gateway<br>internal/gateway"]
         Store[("~/.machbox<br>vms · runs · jobs · plugins")]
     end
@@ -70,7 +70,7 @@ When the window closes, the host records the guest's OS version and the baseline
 
 ## Runs
 
-A run (`internal/vm.Run`) owns one directory, `~/.machbox/runs/run-*/`:
+A run (`internal/run.Run`) owns one directory, `~/.machbox/runs/run-*/`:
 
 | Path | Purpose |
 |------|---------|
@@ -78,19 +78,19 @@ A run (`internal/vm.Run`) owns one directory, `~/.machbox/runs/run-*/`:
 | `share/` | host files exposed to the guest read-only via virtiofs (`agent.ShareTag`) |
 | `.lock` | exclusive `flock` held for the run's lifetime |
 
-`Close` removes the directory. Runs whose owner died (lock acquirable) are swept by the next `NewRun`.
+`Close` removes the directory. Runs whose owner died (lock acquirable) are swept by the next `run.New`.
 
 A job boots its run like this (`Run.Boot`); the VM is stopped at once when the steps are done, also with `--gui`, since the snapshot is discarded anyway:
 
 ```mermaid
 sequenceDiagram
     participant J as job (internal/job)
-    participant R as run (internal/vm)
+    participant R as run (internal/run)
     participant G as gateway
     participant V as VM (Virtualization.framework)
     participant A as guest agent
 
-    J->>R: NewRun: lock runs/run-*/, clone the baseline into vm/
+    J->>R: New: lock runs/run-*/, clone the baseline into vm/
     J->>R: copy the plugin and file inputs into share/
     R->>G: start, gateway network only
     R->>V: configure and start, caffeinate the host
@@ -144,7 +144,7 @@ Requests are plain HTTP/1.1:
 | Endpoint | Description |
 |----------|-------------|
 | `GET /v1/info` | OS, agent user, SIP state, `agent_version`, and the console user once their desktop is up |
-| `GET /v1/check` | what is in place (`agent.CheckReport`); also written to `agent.CheckFile` for Machbox Setup |
+| `GET /v1/check` | what is in place (`agent.CheckReport`); a macOS guest also writes it to a file for Machbox Setup |
 | `POST /v1/workdir` | mount the share and create a writable work dir |
 | `POST /v1/exec` | run a task to completion; JSON result |
 | `POST /v1/exec/stream` | stream stdout as a chunked body; exit status in `X-Task-Error` / `X-Task-Timed-Out` trailers |
@@ -335,25 +335,25 @@ machbox does not configure the guest's clients: point them at the `host` in the 
 
 ## Packages
 
-The host and the guest system are separate. What is specific to a Mac as the host is in `internal/platform/vz`, behind the `platform.Platform` and `platform.Machine` interfaces; what is specific to macOS as a guest is in `internal/guest/macos`, behind `platform.GuestOS`, and in `guest-agent/macos`, which runs in the guest. Only `internal/host` names them: `host.Platform` is the host, `host.Guest` picks the guest system by the baseline's `guest_os` (macOS when the record has none). `internal/agent` is the same for every guest system: what differs is passed to its `Server` by `guest-agent/<system>`. Its `procexit_darwin.go` depends on the kernel alone.
+The host and the guest system are separate. VMs are in `internal/platform/vz`, behind `platform.Machine`, which also keeps the Mac awake while one runs. What else only works on a Mac host sits next to its one user, in `_darwin.go` files: cloning files into the share (`internal/run`), quarantining outputs (`internal/job`). What is specific to macOS as a guest is in `internal/guest/macos`, behind `platform.GuestOS`, and in `guest-agent/macos`, which runs in the guest. `Baseline.Guest` picks the guest system by the record's `guest_os` (macOS when it has none). Jobs reach the guest system only through `Baseline.Check` before the boot and `run.Session` after it. `internal/run` uses `internal/baseline`, never the other way round. What only runs in the guest is in `guest-agent`; `internal/agent` holds the protocol and the host's client. `guest-agent/server` is the same for every guest system: what differs is passed to its `Server` by `guest-agent/<system>`. Only what depends on the kernel differs there (`system_darwin.go`, `system_linux.go`): how it watches a process exit, how many groups a process can have.
 
 | Package | Role |
 |---------|------|
 | `cmd` | CLI: `vm import/list/rename/duplicate/setup/remove`, `plugin install/list/update/remove`, `run`, `job prune` |
-| `internal/vm` | baseline lifecycle (import, setup, duplicate, resolve), disposable runs |
-| `internal/platform` | what machbox needs of a host (`Platform`, `Machine`) and of a guest system (`GuestOS`), network and boot options |
-| `internal/platform/vz` | a Mac as the host: `Virtualization.framework` VMs and their window, APFS clones, quarantine, keeping the host awake |
+| `internal/baseline` | baselines: records (`baseline.json`), lifecycle (import, setup, duplicate, remove), locks, snapshots |
+| `internal/run` | disposable runs: snapshot and share directories, boot, the session with the guest |
+| `internal/platform` | what machbox needs of a VM (`Machine`) and of a guest system (`GuestOS`), network and boot options |
+| `internal/platform/vz` | VMs on `Virtualization.framework`, their window, keeping the host awake |
 | `internal/guest/macos` | macOS as a guest: baseline bundle format, VirtualBuddy import, setup, boot configuration, the wait for the login |
 | `internal/guest/macos/flow` | flow control both ends of a macOS guest's vsock need |
-| `internal/host` | selects the host platform and a baseline's guest system |
 | `internal/gateway` | `--network gateway`: gvisor-tap-vsock stack, egress policy, DNS, pcap capture, proxies |
-| `internal/vsock` | guest-side AF_VSOCK listener, for the host only |
-| `internal/agent` | guest agent HTTP API: server (guest) and client (host) |
+| `internal/agent` | guest agent HTTP API: the protocol and the host's client |
 | `internal/plugin` | `plugin.yml` loading, validation, templates, requirements, workflow arguments |
 | `internal/plugin/store` | installed plugins: GitHub release download, verification, extraction |
 | `internal/job` | job directory and record, step execution in the guest, output collection |
 | `internal/assets` | `~/.machbox` layout, embedded guest DMG |
-| `internal/db` | baseline records (`baseline.json`) |
 | `internal/logger` | logrus setup for `--log-level`, `--log-json` |
 | `guest-agent` | `machbox-guest` daemon |
-| `guest-agent/macos` | its guest info, `check` and share mount; `app/` Machbox Setup and its `install.sh` |
+| `guest-agent/server` | the API's guest side: tasks, files, terminal sessions |
+| `guest-agent/vsock` | AF_VSOCK listener of the agent, accepts the host only |
+| `guest-agent/macos` | its guest info, `check` and share mount for macOS guests; `app/` Machbox Setup and its `install.sh` |

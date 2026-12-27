@@ -1,4 +1,4 @@
-package vm
+package run
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/gateway"
-	"github.com/ac0d3r/machbox/internal/host"
 	"github.com/ac0d3r/machbox/internal/platform"
 
 	"github.com/sirupsen/logrus"
@@ -31,8 +30,27 @@ type BootOptions struct {
 	GUI bool
 }
 
+// Session is a booted guest whose agent is compatible with this host.
+type Session struct {
+	Client *agent.Client
+	// Info is what the guest reported once its agent answered; nobody need
+	// be logged in yet.
+	Info agent.GuestInfo
+	// Features are the baseline's, corrected by what Info tells.
+	Features []string
+
+	guest platform.GuestOS
+}
+
+// WaitLogin waits until the guest is ready for a job's steps, and returns
+// the user its terminal sessions run as. It can take minutes: check first
+// whatever Info and Features tell.
+func (s *Session) WaitLogin(ctx context.Context) (string, error) {
+	return s.guest.WaitSession(ctx, s.Client.Info)
+}
+
 // GuestFunc works with a booted guest. ctx is cancelled when the VM stops.
-type GuestFunc func(ctx context.Context, c *agent.Client, info agent.GuestInfo) error
+type GuestFunc func(ctx context.Context, s *Session) error
 
 // Boot starts the run's snapshot, waits for a compatible guest agent and
 // calls fn. The VM is stopped once fn returns or ctx is cancelled. The host
@@ -57,7 +75,6 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 		return fmt.Errorf("start vm: %w", err)
 	}
 	logrus.Info("VM started")
-	defer host.Platform.KeepAwake()()
 
 	// Cancel fn if the VM stops first.
 	var stoppedEarly atomic.Bool
@@ -135,7 +152,12 @@ func (r *Run) withGuest(ctx context.Context, inst platform.Machine, fn GuestFunc
 	if err := agent.CompatibleAgent(info.AgentVersion); err != nil {
 		return fmt.Errorf("%w; update it: machbox vm setup %s", err, r.Baseline.Name)
 	}
-	// Only SIP is read live; the rest is the baseline's record.
-	agent.LogGuest(info, agent.WithSIP(r.Baseline.Features, info.SIPDisabled))
-	return fn(ctx, client, info)
+	s := &Session{
+		Client:   client,
+		Info:     info,
+		Features: r.guest.LiveFeatures(r.Baseline.Features, info),
+		guest:    r.guest,
+	}
+	agent.LogGuest(s.Info, s.Features)
+	return fn(ctx, s)
 }

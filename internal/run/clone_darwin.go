@@ -1,56 +1,24 @@
-// Package vz is a Mac as the host: VMs on Apple's Virtualization.framework,
-// APFS clones, quarantine. It knows no guest system; internal/guest does.
-package vz
+package run
 
 import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 
-	"github.com/ac0d3r/machbox/internal/platform"
-
-	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
 )
-
-// Platform implements platform.Platform.
-type Platform struct{}
-
-var _ platform.Platform = Platform{}
-
-// KeepAwake implements platform.Platform with caffeinate.
-func (Platform) KeepAwake() func() {
-	cmd := exec.Command("/usr/bin/caffeinate", "-i", "-w", strconv.Itoa(os.Getpid())) // #nosec G204 -- fixed command, our pid
-	if err := cmd.Start(); err != nil {
-		logrus.Warnf("keep the host awake: %v", err)
-		return func() {}
-	}
-	return func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}
-}
-
-// MarkUntrusted quarantines path like a download, so macOS checks it before
-// it is opened or run.
-func (Platform) MarkUntrusted(path string) error {
-	quarantine := fmt.Sprintf("0081;%08x;machbox;", time.Now().Unix())
-	return unix.Setxattr(path, "com.apple.quarantine", []byte(quarantine), 0)
-}
 
 // lockFlags make a file unremovable; a clone would keep them and the run
 // directory could not be removed.
 const lockFlags = unix.UF_IMMUTABLE | unix.UF_APPEND | unix.SF_IMMUTABLE | unix.SF_APPEND
 
-// CloneFile clones in to name in dst, then strips what a copy would not
-// carry: extended attributes (quarantine among them) and mode bits beyond
-// perm. On error nothing is left at name.
-func (Platform) CloneFile(in *os.File, dst *os.Root, name string, perm os.FileMode) (err error) {
+// cloneAPFS clones the open file in to name, which must not exist, in dst,
+// then strips what a copy would not carry: extended attributes (quarantine
+// among them) and mode bits beyond perm. On error nothing is left at name
+// and the caller copies.
+func cloneAPFS(in *os.File, dst *os.Root, name string, perm os.FileMode) (err error) {
 	var st unix.Stat_t
 	if err := unix.Fstat(int(in.Fd()), &st); err != nil {
 		return err

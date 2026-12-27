@@ -94,7 +94,7 @@ func WaitReady(ctx context.Context, dial DialFunc, interval time.Duration) (*Cli
 // store.
 func (c *Client) Info(ctx context.Context) (GuestInfo, error) {
 	var info GuestInfo
-	if err := c.doJSON(ctx, http.MethodGet, pathInfo, nil, &info); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, PathInfo, nil, &info); err != nil {
 		return GuestInfo{}, fmt.Errorf("guest info: %w", err)
 	}
 	return info.sanitized(), nil
@@ -124,7 +124,7 @@ var (
 // SetWorkdir tells the guest where to store files and mount the share.
 func (c *Client) SetWorkdir(ctx context.Context) (WorkDir, error) {
 	wd := WorkDir{WorkPath: workPath, SharePath: sharePath}
-	if err := c.doJSON(ctx, http.MethodPost, pathWorkDir, wd, nil); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, PathWorkDir, wd, nil); err != nil {
 		return WorkDir{}, fmt.Errorf("set workdir: %w", err)
 	}
 	return wd, nil
@@ -134,11 +134,11 @@ func (c *Client) SetWorkdir(ctx context.Context) (WorkDir, error) {
 // Cancelling ctx kills the task in the guest.
 func (c *Client) RunTask(ctx context.Context, task *Task) (string, error) {
 	var res TaskResult
-	if err := c.doJSON(ctx, http.MethodPost, pathExec, task, &res); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, PathExec, task, &res); err != nil {
 		return "", fmt.Errorf("run task: %w", err)
 	}
 	if !res.OK {
-		return "", fmt.Errorf("run task failed: %s", res.Error)
+		return "", fmt.Errorf("run task failed: %s", guestError(res.Error))
 	}
 	return strings.TrimSpace(res.Output), nil
 }
@@ -148,7 +148,7 @@ func (c *Client) RunTask(ctx context.Context, task *Task) (string, error) {
 // before it is kept. Cancelling ctx kills
 // the task in the guest.
 func (c *Client) CopyTask(ctx context.Context, task *Task, w io.Writer) error {
-	resp, err := c.do(ctx, http.MethodPost, pathExecStream, task)
+	resp, err := c.do(ctx, http.MethodPost, PathExecStream, task)
 	if err != nil {
 		return fmt.Errorf("start task: %w", err)
 	}
@@ -157,11 +157,11 @@ func (c *Client) CopyTask(ctx context.Context, task *Task, w io.Writer) error {
 		return fmt.Errorf("task output: %w", err)
 	}
 	t := resp.Trailer
-	if t.Get(trailerTaskTimedOut) == "true" {
+	if t.Get(TrailerTaskTimedOut) == "true" {
 		return ErrTaskTimedOut
 	}
-	if msg := t.Get(trailerTaskError); msg != "" {
-		return fmt.Errorf("task failed: %s", msg)
+	if msg := t.Get(TrailerTaskError); msg != "" {
+		return fmt.Errorf("task failed: %s", guestError(msg))
 	}
 	return nil
 }
@@ -170,11 +170,52 @@ func (c *Client) CopyTask(ctx context.Context, task *Task, w io.Writer) error {
 // the guest directory root. A missing file is reported as ErrNotFound.
 func (c *Client) OpenFile(ctx context.Context, root, name string) (io.ReadCloser, error) {
 	q := url.Values{"root": {root}, "path": {name}}
-	resp, err := c.do(ctx, http.MethodGet, pathFiles+"?"+q.Encode(), nil) //nolint:bodyclose // returned to the caller
+	resp, err := c.do(ctx, http.MethodGet, PathFiles+"?"+q.Encode(), nil) //nolint:bodyclose // returned to the caller
 	if err != nil {
 		return nil, fmt.Errorf("open guest file %s: %w", name, err)
 	}
 	return resp.Body, nil
+}
+
+// Check has the agent check the guest, in its own process: what it can
+// read is what runs can.
+func (c *Client) Check(ctx context.Context) (CheckReport, error) {
+	var r CheckReport
+	if err := c.doJSON(ctx, http.MethodGet, PathCheck, nil, &r); err != nil {
+		return r, fmt.Errorf("guest check: %w", err)
+	}
+	return r, nil
+}
+
+// ExecTTY starts req on a new terminal in the guest and returns the
+// connection carrying its frames. The caller closes it, which hangs up the
+// session; ctx only bounds starting it.
+func (c *Client) ExecTTY(ctx context.Context, req *TTYRequest) (io.ReadWriteCloser, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+PathTTY, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	hreq.Header.Set("Content-Type", "application/json")
+	hreq.Header.Set("Connection", "Upgrade")
+	hreq.Header.Set("Upgrade", UpgradeTTY)
+	resp, err := c.hc.Do(hreq)
+	if err != nil {
+		return nil, fmt.Errorf("open terminal: %w", err)
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		defer resp.Body.Close()
+		return nil, fmt.Errorf("open terminal: %w", responseError(resp))
+	}
+	stream, ok := resp.Body.(io.ReadWriteCloser)
+	if !ok {
+		_ = resp.Body.Close()
+		return nil, errors.New("open terminal: the response body is not writable")
+	}
+	return stream, nil
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, in, out any) error {
@@ -188,7 +229,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, in, out any) e
 		return nil
 	}
 	// The guest may send anything: never decode more than a request may hold.
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, MaxBody)).Decode(out); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
 	return nil
@@ -223,14 +264,19 @@ func (c *Client) do(ctx context.Context, method, path string, in any) (*http.Res
 	return nil, responseError(resp)
 }
 
+// guestError makes an error the guest reported safe to print and store: it
+// can end up on the user's terminal.
+func guestError(msg string) string { return sanitize.Text(msg, maxGuestError) }
+
 // responseError turns a failed response into an error, with the agent's
 // message when the body has one.
 func responseError(resp *http.Response) error {
 	msg := resp.Status
-	var ae apiError
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&ae); err == nil && ae.Error != "" {
+	var ae APIError
+	if err := json.NewDecoder(io.LimitReader(resp.Body, MaxBody)).Decode(&ae); err == nil && ae.Error != "" {
 		msg = ae.Error
 	}
+	msg = guestError(msg)
 	if resp.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("guest agent: %s: %w", msg, ErrNotFound)
 	}
@@ -255,5 +301,9 @@ func LogGuest(info GuestInfo, features []string) {
 	}
 }
 
-// maxGuestField caps a string the guest reports.
-const maxGuestField = 256
+const (
+	// maxGuestField caps a string the guest reports.
+	maxGuestField = 256
+	// maxGuestError caps an error it reports, which can carry a task's stderr.
+	maxGuestError = 4 << 10
+)

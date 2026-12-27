@@ -1,11 +1,6 @@
 package agent
 
-import (
-	"context"
-	"fmt"
-	"net/http"
-	"slices"
-)
+import "slices"
 
 // Features a baseline can have. The agent itself is one; the rest are what
 // the agent's check finds in the guest.
@@ -49,14 +44,4 @@ type CheckReport struct {
 	SIPDisabled   bool   `json:"sip_disabled"`
 	// Features is what is in place, out of Features less agent.
 	Features []string `json:"features"`
-}
-
-// Check has the agent check the guest, in its own process: what it can
-// read is what runs can.
-func (c *Client) Check(ctx context.Context) (CheckReport, error) {
-	var r CheckReport
-	if err := c.doJSON(ctx, http.MethodGet, pathCheck, nil, &r); err != nil {
-		return r, fmt.Errorf("guest check: %w", err)
-	}
-	return r, nil
 }

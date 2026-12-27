@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/host"
 	"github.com/ac0d3r/machbox/internal/plugin"
 	"github.com/ac0d3r/machbox/internal/sanitize"
 
@@ -293,7 +292,7 @@ func (j *Job) pullOutput(ctx context.Context, g Guest, wd agent.WorkDir, name st
 	case n > MaxOutputSize:
 		return "", fmt.Errorf("output %s is larger than %d bytes", name, int64(MaxOutputSize))
 	}
-	if err := host.Platform.MarkUntrusted(tmp.Name()); err != nil {
+	if err := markUntrusted(tmp.Name()); err != nil {
 		return "", fmt.Errorf("mark output %s: %w", name, err)
 	}
 	if err := os.Rename(tmp.Name(), dst); err != nil {

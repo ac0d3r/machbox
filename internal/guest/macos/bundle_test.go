@@ -66,8 +66,8 @@ func TestImportKeepsOnlyBundleFiles(t *testing.T) {
 		t.Fatalf("decoded %+v", src)
 	}
 
-	dir := filepath.Join(t.TempDir(), "baseline")
-	if _, err := src.Import(dir); err != nil {
+	dir := t.TempDir()
+	if err := src.Snapshot(dir); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,8 +88,8 @@ func TestImportKeepsOnlyBundleFiles(t *testing.T) {
 		t.Errorf("disk content = %q", got)
 	}
 
-	if _, err := src.Import(dir); err == nil {
-		t.Error("Import into an existing directory succeeded")
+	if err := src.Snapshot(dir); err == nil {
+		t.Error("a snapshot replaced an existing baseline")
 	}
 }
 
@@ -104,27 +104,30 @@ func TestSnapshotClonesWithoutMutatingBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := src.Import(filepath.Join(t.TempDir(), "baseline"))
+	baseDir := t.TempDir()
+	if err := src.Snapshot(baseDir); err != nil {
+		t.Fatal(err)
+	}
+	base, err := LoadBundle(baseDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	orig := *base
 
 	dir := t.TempDir()
-	snap, err := base.Snapshot(dir)
-	if err != nil {
+	if err := base.Snapshot(dir); err != nil {
 		t.Fatal(err)
 	}
-
 	// A run boots the snapshot from its directory alone.
-	if loaded, err := LoadBundle(dir); err != nil || *loaded != *snap {
-		t.Errorf("loaded snapshot = %+v, %v; want %+v", loaded, err, snap)
+	snap, err := LoadBundle(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	if *base != orig {
 		t.Fatalf("baseline bundle mutated: %+v", base)
 	}
-	if snap.RootPath != dir || snap.CPUCount != base.CPUCount || snap.MemorySize != base.MemorySize {
+	if snap.CPUCount != base.CPUCount || snap.MemorySize != base.MemorySize {
 		t.Errorf("snapshot = %+v", snap)
 	}
 	for _, p := range []string{snap.AuxiliaryStoragePath, snap.HardwareModelPath,

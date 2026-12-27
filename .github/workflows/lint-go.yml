@@ -56,10 +56,19 @@ jobs:
       - name: go.mod is tidy
         run: go mod tidy -diff
 
+      # The macOS job does not see the files only Linux builds.
+      - name: golangci-lint the guest agent for Linux
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          args: ./guest-agent/server ./guest-agent/vsock ./internal/agent
+
       - name: Test the packages that build on Linux
+        if: ${{ !cancelled() }}
         run: >
           go test -race
-          ./internal/assets ./internal/db ./internal/gateway
+          ./guest-agent/server ./guest-agent/vsock ./internal/agent
+          ./internal/assets ./internal/gateway
           ./internal/guest/macos/flow ./internal/sanitize
 
   # One job for all: each would wait for a macOS runner of its own.

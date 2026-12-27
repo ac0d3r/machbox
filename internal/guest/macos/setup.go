@@ -31,7 +31,7 @@ const setupHint = "run Machbox Setup from the MachboxGuest volume in the VM wind
 // that was ready, so what the user sets up after that counts too. SIP may be
 // in either state; plugins that need it disabled say so in their requirements.
 // The caller holds the baseline's exclusive lock until it has saved the result.
-func (Guest) Setup(ctx context.Context, dir string, purpose platform.SetupPurpose) (*platform.SetupResult, error) {
+func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, error) {
 	// Main thread is pinned in main(); do not UnlockOSThread.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -67,11 +67,6 @@ func (Guest) Setup(ctx context.Context, dir string, purpose platform.SetupPurpos
 	waitCtx, waitCancel := context.WithTimeout(ctx, setupTimeout)
 	defer waitCancel()
 
-	finishVerb := "finish import"
-	if purpose == platform.PurposeReconfigure {
-		finishVerb = "finish setup"
-	}
-
 	go func() {
 		// Let StartGraphicApplication settle before the first Connect.
 		select {
@@ -82,7 +77,7 @@ func (Guest) Setup(ctx context.Context, dir string, purpose platform.SetupPurpos
 		}
 
 		info, err := watchGuest(waitCtx, inst, func() {
-			logrus.Infof("setup checks passed — close the VM window to %s", finishVerb)
+			logrus.Info("setup checks passed — close the VM window to finish")
 		})
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {

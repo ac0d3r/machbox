@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/db"
+	"github.com/ac0d3r/machbox/internal/baseline"
 	"github.com/ac0d3r/machbox/internal/plugin"
 )
 
@@ -23,7 +23,7 @@ func newManifestJob(t *testing.T, manifest string) (*Job, agent.WorkDir) {
 		t.Fatal(err)
 	}
 	wf, _ := p.Workflow("w")
-	j, err := create(filepath.Join(t.TempDir(), "job"), p, wf, map[string]string{}, &db.VM{UUID: "u", Name: "b"})
+	j, err := create(filepath.Join(t.TempDir(), "job"), p, wf, map[string]string{}, &baseline.Baseline{UUID: "u", Name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}

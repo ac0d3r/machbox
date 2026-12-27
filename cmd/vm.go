@@ -7,8 +7,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/ac0d3r/machbox/internal/db"
-	"github.com/ac0d3r/machbox/internal/vm"
+	"github.com/ac0d3r/machbox/internal/baseline"
 
 	"github.com/spf13/cobra"
 )
@@ -36,7 +35,7 @@ func newVMImportCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := vm.Import(cmd.Context(), vm.ImportOptions{
+			rec, err := baseline.Import(cmd.Context(), baseline.ImportOptions{
 				VbvmPath: args[0],
 				Name:     args[1],
 			})
@@ -55,7 +54,7 @@ func newVMListCommand() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			vms, err := vm.List()
+			vms, err := baseline.List()
 			if err != nil {
 				return err
 			}
@@ -72,7 +71,7 @@ func newVMRenameCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := vm.Rename(args[0], name)
+			rec, err := baseline.Rename(args[0], name)
 			if err != nil {
 				return err
 			}
@@ -92,7 +91,7 @@ func newVMDuplicateCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := vm.Duplicate(args[0], args[1])
+			rec, err := baseline.Duplicate(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -111,7 +110,7 @@ func newVMSetupCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := vm.Reconfigure(cmd.Context(), args[0])
+			rec, err := baseline.Reconfigure(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
@@ -129,7 +128,7 @@ func newVMRemoveCommand() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := vm.Resolve(args[0])
+			rec, err := baseline.Resolve(args[0])
 			if err != nil {
 				return err
 			}
@@ -143,7 +142,7 @@ func newVMRemoveCommand() *cobra.Command {
 					return ErrAborted
 				}
 			}
-			_, err = vm.Remove(rec.UUID)
+			_, err = baseline.Remove(rec.UUID)
 			return err
 		},
 	}
@@ -152,7 +151,7 @@ func newVMRemoveCommand() *cobra.Command {
 }
 
 // printBaselines prints baselines as a table, the format of vm list.
-func printBaselines(out io.Writer, vms ...db.VM) error {
+func printBaselines(out io.Writer, vms ...baseline.Baseline) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "UUID\tNAME\tOS\tAGENT\tFEATURES\tCREATED")
 	for i := range vms {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ac0d3r/machbox/guest-agent/server"
 	"github.com/ac0d3r/machbox/internal/agent"
 
 	"golang.org/x/sys/unix"
@@ -32,6 +33,17 @@ func (l *oneConnListener) Accept() (net.Conn, error) {
 func (l *oneConnListener) Close() error   { close(l.done); return nil }
 func (l *oneConnListener) Addr() net.Addr { return addr{} }
 
+// net/http retries only what it recognizes as temporary; anything else ends
+// the agent.
+func TestAcceptErrorsAreTemporary(t *testing.T) {
+	for err, want := range map[error]bool{unix.EMFILE: true, unix.ENFILE: true, unix.EBADF: false} {
+		ne, ok := acceptError(addr{}, err).(net.Error) //nolint:errorlint // as net/http does
+		if !ok || ne.Temporary() != want {             //nolint:staticcheck // as net/http does
+			t.Errorf("%v: temporary = %v, want %v", err, ok && !want, want)
+		}
+	}
+}
+
 // The agent's connections are *os.File-backed like these; net/http must
 // keep serving requests on a kept-alive connection after the first one.
 func TestKeepAliveRequestsOverFileConn(t *testing.T) {
@@ -44,15 +56,15 @@ func TestKeepAliveRequestsOverFileConn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	server := &conn{File: os.NewFile(uintptr(fds[0]), "vsock")}
+	guest := &conn{File: os.NewFile(uintptr(fds[0]), "vsock")}
 	client, err := net.FileConn(os.NewFile(uintptr(fds[1]), "client"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	ln := &oneConnListener{c: make(chan net.Conn, 1), done: make(chan struct{})}
-	ln.c <- server
-	srv := &agent.Server{Info: func() (agent.GuestInfo, error) { return agent.GuestInfo{}, nil }}
+	ln.c <- guest
+	srv := &server.Server{Info: func() (agent.GuestInfo, error) { return agent.GuestInfo{}, nil }}
 	ctx := t.Context()
 	go func() { _ = srv.Serve(ctx, ln) }()
 

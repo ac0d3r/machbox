@@ -1,8 +1,4 @@
-// Package db keeps baseline records: one baseline.json in each baseline
-// directory (~/.machbox/vms/<uuid>/), like jobs and plugins keep theirs.
-// A directory without one is not a baseline: an import in progress, or one
-// that was interrupted.
-package db
+package baseline
 
 import (
 	"encoding/json"
@@ -36,16 +32,14 @@ var (
 // root returns the directory holding baselines; tests point it elsewhere.
 var root = assets.VMsDir
 
-// GuestMacOS is the GuestOS of a macOS baseline.
-const GuestMacOS = "macos"
-
-type VM struct {
+// Baseline is the record of a baseline: baseline.json in its directory.
+type Baseline struct {
 	UUID string `json:"uuid"`
 	// Name is unique: baselines are looked up by name.
 	Name string `json:"name"`
 
-	// GuestOS selects the code that boots the baseline (host.Guest); "" is
-	// GuestMacOS. OSName is only what the guest calls itself.
+	// GuestOS selects the code that boots the baseline (Guest); "" is
+	// macOS. OSName is only what the guest calls itself.
 	GuestOS   string `json:"guest_os,omitempty"`
 	OSName    string `json:"os_name"`
 	OSVersion string `json:"os_version"`
@@ -60,54 +54,54 @@ type VM struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// HasFeature reports whether the baseline has feature f.
-func (vm *VM) HasFeature(f string) bool { return slices.Contains(vm.Features, f) }
+// dirOf returns the directory of the baseline uuid.
+func dirOf(uuid string) string { return filepath.Join(root(), uuid) }
 
-func recordPath(uuid string) string { return filepath.Join(root(), uuid, recordName) }
+func recordPath(uuid string) string { return filepath.Join(dirOf(uuid), recordName) }
 
-// CreateVM records a new baseline, whose directory must exist.
-func CreateVM(vm *VM) error {
+// createRecord records a new baseline, whose directory must exist.
+func createRecord(b *Baseline) error {
 	return withLock(func() error {
-		if _, err := os.Stat(recordPath(vm.UUID)); err == nil {
-			return fmt.Errorf("baseline %s is already recorded", vm.UUID)
+		if _, err := os.Stat(recordPath(b.UUID)); err == nil {
+			return fmt.Errorf("baseline %s is already recorded", b.UUID)
 		}
-		if err := NameFree(vm.Name, vm.UUID); err != nil {
+		if err := nameFree(b.Name, b.UUID); err != nil {
 			return err
 		}
 		now := time.Now()
-		if vm.CreatedAt.IsZero() {
-			vm.CreatedAt = now
+		if b.CreatedAt.IsZero() {
+			b.CreatedAt = now
 		}
-		vm.UpdatedAt = now
-		return write(vm)
+		b.UpdatedAt = now
+		return write(b)
 	})
 }
 
-// UpdateVM changes the record of uuid with fn and saves it. The record is
+// updateRecord changes the record of uuid with fn and saves it. The record is
 // read again under the lock, so concurrent updates (a rename during a
 // setup) are not lost.
-func UpdateVM(uuid string, fn func(*VM)) (*VM, error) {
-	var vm *VM
+func updateRecord(uuid string, fn func(*Baseline)) (*Baseline, error) {
+	var b *Baseline
 	err := withLock(func() (err error) {
-		if vm, err = GetVMByUUID(uuid); err != nil {
+		if b, err = getRecord(uuid); err != nil {
 			return err
 		}
-		fn(vm)
-		if err := NameFree(vm.Name, vm.UUID); err != nil {
+		fn(b)
+		if err := nameFree(b.Name, b.UUID); err != nil {
 			return err
 		}
-		vm.UpdatedAt = time.Now()
-		return write(vm)
+		b.UpdatedAt = time.Now()
+		return write(b)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return vm, nil
+	return b, nil
 }
 
-// DeleteVM removes the record of uuid; its directory is the caller's. It
+// deleteRecord removes the record of uuid; its directory is the caller's. It
 // takes the lock so that an update in progress cannot bring the record back.
-func DeleteVM(uuid string) error {
+func deleteRecord(uuid string) error {
 	return withLock(func() error {
 		if err := os.Remove(recordPath(uuid)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -116,7 +110,7 @@ func DeleteVM(uuid string) error {
 	})
 }
 
-func GetVMByUUID(uuid string) (*VM, error) {
+func getRecord(uuid string) (*Baseline, error) {
 	data, err := os.ReadFile(recordPath(uuid))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
@@ -124,23 +118,23 @@ func GetVMByUUID(uuid string) (*VM, error) {
 	if err != nil {
 		return nil, err
 	}
-	var vm VM
-	if err := json.Unmarshal(data, &vm); err != nil {
+	var b Baseline
+	if err := json.Unmarshal(data, &b); err != nil {
 		return nil, fmt.Errorf("read %s: %w", recordPath(uuid), err)
 	}
-	return &vm, nil
+	return &b, nil
 }
 
-func FindVMsByName(name string) ([]VM, error) {
-	vms, err := ListVMs()
+func findByName(name string) ([]Baseline, error) {
+	vms, err := List()
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(vms, func(vm VM) bool { return vm.Name != name }), nil
+	return slices.DeleteFunc(vms, func(b Baseline) bool { return b.Name != name }), nil
 }
 
-// ListVMs returns every recorded baseline, oldest first.
-func ListVMs() ([]VM, error) {
+// List returns every recorded baseline, oldest first.
+func List() ([]Baseline, error) {
 	entries, err := os.ReadDir(root())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -148,21 +142,21 @@ func ListVMs() ([]VM, error) {
 	if err != nil {
 		return nil, err
 	}
-	var vms []VM
+	var vms []Baseline
 	for _, e := range entries {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		vm, err := GetVMByUUID(e.Name())
+		b, err := getRecord(e.Name())
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		vms = append(vms, *vm)
+		vms = append(vms, *b)
 	}
-	slices.SortFunc(vms, func(a, b VM) int {
+	slices.SortFunc(vms, func(a, b Baseline) int {
 		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
 			return c
 		}
@@ -171,10 +165,10 @@ func ListVMs() ([]VM, error) {
 	return vms, nil
 }
 
-// NameFree fails with ErrNameTaken if a baseline other than uuid ("" for
+// nameFree fails with ErrNameTaken if a baseline other than uuid ("" for
 // none) is named name. Create and update check it again under the lock.
-func NameFree(name, uuid string) error {
-	same, err := FindVMsByName(name)
+func nameFree(name, uuid string) error {
+	same, err := findByName(name)
 	if err != nil {
 		return err
 	}
@@ -186,13 +180,13 @@ func NameFree(name, uuid string) error {
 	return nil
 }
 
-// write saves vm's record atomically: readers see the old or the new one.
-func write(vm *VM) error {
-	data, err := json.MarshalIndent(vm, "", "  ")
+// write saves b's record atomically: readers see the old or the new one.
+func write(b *Baseline) error {
+	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
 		return err
 	}
-	dst := recordPath(vm.UUID)
+	dst := recordPath(b.UUID)
 	tmp, err := os.CreateTemp(filepath.Dir(dst), ".baseline-*.json")
 	if err != nil {
 		return fmt.Errorf("save baseline record: %w", err)

@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ac0d3r/machbox/guest-agent/server"
 	"github.com/ac0d3r/machbox/internal/agent"
-	"github.com/ac0d3r/machbox/internal/db"
+	"github.com/ac0d3r/machbox/internal/baseline"
 	"github.com/ac0d3r/machbox/internal/plugin"
 
 	"golang.org/x/sys/unix"
@@ -168,7 +169,7 @@ func runLocal(t *testing.T, pluginDir, workflow string, args []string) (*Job, ag
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := create(filepath.Join(t.TempDir(), "job"), p, wf, inputs, &db.VM{UUID: "u", Name: "b"})
+	j, err := create(filepath.Join(t.TempDir(), "job"), p, wf, inputs, &baseline.Baseline{UUID: "u", Name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +204,7 @@ func startAgent(t *testing.T) *agent.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &agent.Server{Info: func() (agent.GuestInfo, error) { return agent.GuestInfo{}, nil }}
+	srv := &server.Server{Info: func() (agent.GuestInfo, error) { return agent.GuestInfo{}, nil }}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx, ln) }()

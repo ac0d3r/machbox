@@ -31,7 +31,7 @@ type vbvmPlist struct {
 
 // DecodeVBVM reads a VirtualBuddy .vbvm bundle and returns a Bundle that
 // points at its files. Only import needs this: once imported, a baseline is a
-// machbox bundle (see Bundle.Import) and the VirtualBuddy metadata is unused.
+// machbox bundle (see Bundle.Snapshot) and the VirtualBuddy metadata is unused.
 func DecodeVBVM(path string) (*Bundle, error) {
 	if path == "" {
 		return nil, fmt.Errorf("vbvm path is empty")

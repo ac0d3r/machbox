@@ -1,3 +1,5 @@
+// Package agent is how the host talks to the guest agent: the protocol both
+// ends share, and the host's client. The other end is guest-agent/server.
 package agent
 
 // DefaultVsockPort is the virtio-vsock port the guest agent listens on.
@@ -9,16 +11,19 @@ const ShareTag = "machbox"
 
 // HTTP API served by the guest agent over vsock.
 const (
-	pathInfo       = "/v1/info"
-	pathCheck      = "/v1/check"
-	pathWorkDir    = "/v1/workdir"
-	pathExec       = "/v1/exec"
-	pathExecStream = "/v1/exec/stream"
-	pathFiles      = "/v1/files"
+	PathInfo       = "/v1/info"
+	PathCheck      = "/v1/check"
+	PathWorkDir    = "/v1/workdir"
+	PathExec       = "/v1/exec"
+	PathExecStream = "/v1/exec/stream"
+	PathFiles      = "/v1/files"
+
+	// MaxBody caps a JSON body either side reads.
+	MaxBody = 1 << 20
 
 	// Trailers sent after the stdout body of a streaming task.
-	trailerTaskError    = "X-Task-Error"
-	trailerTaskTimedOut = "X-Task-Timed-Out"
+	TrailerTaskError    = "X-Task-Error"
+	TrailerTaskTimedOut = "X-Task-Timed-Out"
 )
 
 // GuestInfo describes the guest; returned by GET /v1/info.
@@ -68,6 +73,7 @@ type TaskResult struct {
 	Output string `json:"output,omitempty"`
 }
 
-type apiError struct {
+// APIError is the body of a failed request.
+type APIError struct {
 	Error string `json:"error"`
 }

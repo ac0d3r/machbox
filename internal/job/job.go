@@ -20,7 +20,7 @@ import (
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/assets"
-	"github.com/ac0d3r/machbox/internal/db"
+	"github.com/ac0d3r/machbox/internal/baseline"
 	"github.com/ac0d3r/machbox/internal/plugin"
 	"github.com/ac0d3r/machbox/internal/sanitize"
 
@@ -98,15 +98,15 @@ type Job struct {
 
 // New validates inputs (as returned by Workflow.ParseArgs) and creates the
 // job directory under assets.JobsDir.
-func New(p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, baseline *db.VM) (*Job, error) {
+func New(p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, base *baseline.Baseline) (*Job, error) {
 	id, err := newID()
 	if err != nil {
 		return nil, err
 	}
-	return create(filepath.Join(assets.JobsDir(), id), p, wf, inputs, baseline)
+	return create(filepath.Join(assets.JobsDir(), id), p, wf, inputs, base)
 }
 
-func create(dir string, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, baseline *db.VM) (*Job, error) {
+func create(dir string, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string]string, base *baseline.Baseline) (*Job, error) {
 	resolved := make(map[string]string, len(inputs))
 	for _, in := range wf.Inputs {
 		val := inputs[in.Name]
@@ -130,7 +130,7 @@ func create(dir string, p *plugin.Plugin, wf *plugin.Workflow, inputs map[string
 		PluginVersion: p.Version,
 		Workflow:      wf.Name,
 		Inputs:        resolved,
-		Baseline:      BaselineRecord{UUID: baseline.UUID, Name: baseline.Name},
+		Baseline:      BaselineRecord{UUID: base.UUID, Name: base.Name},
 		Status:        StatusRunning,
 		StartedAt:     time.Now(),
 		plugin:        p,

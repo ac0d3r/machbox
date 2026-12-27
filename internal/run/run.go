@@ -1,4 +1,5 @@
-package vm
+// Package run boots disposable copies of baselines.
+package run
 
 import (
 	"errors"
@@ -11,8 +12,7 @@ import (
 
 	"github.com/ac0d3r/machbox/internal/agent"
 	"github.com/ac0d3r/machbox/internal/assets"
-	"github.com/ac0d3r/machbox/internal/db"
-	"github.com/ac0d3r/machbox/internal/host"
+	"github.com/ac0d3r/machbox/internal/baseline"
 	"github.com/ac0d3r/machbox/internal/platform"
 
 	"github.com/sirupsen/logrus"
@@ -37,37 +37,29 @@ const (
 //
 // The directory holds an exclusive flock for the run's lifetime. Close
 // removes it; runs left behind by a crashed process are swept by the next
-// NewRun.
+// New.
 type Run struct {
-	Baseline *db.VM
+	Baseline *baseline.Baseline
 
 	guest platform.GuestOS
 	dir   string
 	lock  *os.File
 }
 
-// NewRun sweeps stale runs, then snapshots baseline into a new run directory.
-func NewRun(baseline *db.VM) (r *Run, err error) {
+// New sweeps stale runs, then snapshots base into a new run directory.
+func New(base *baseline.Baseline) (r *Run, err error) {
 	SweepRuns()
 
-	guest, err := host.Guest(baseline)
+	guest, err := base.Guest()
 	if err != nil {
 		return nil, err
 	}
-
-	// Only while the snapshot is taken: never of a baseline being set up,
-	// and never torn by one starting midway, file by file.
-	baseLock, err := readLockBaseline(assets.VMPath(baseline.UUID))
-	if err != nil {
-		return nil, fmt.Errorf("baseline %s: %w", baseline.Name, err)
-	}
-	defer baseLock.Close()
 
 	dir, err := os.MkdirTemp(assets.RunsDir(), "run-")
 	if err != nil {
 		return nil, fmt.Errorf("create run directory: %w", err)
 	}
-	r = &Run{Baseline: baseline, guest: guest, dir: dir}
+	r = &Run{Baseline: base, guest: guest, dir: dir}
 	defer func() {
 		if err != nil {
 			_ = r.Close()
@@ -82,15 +74,15 @@ func NewRun(baseline *db.VM) (r *Run, err error) {
 	if err = os.Mkdir(snapDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create snapshot directory: %w", err)
 	}
-	if err = guest.Snapshot(assets.VMPath(baseline.UUID), snapDir); err != nil {
-		return nil, fmt.Errorf("snapshot baseline %s: %w", baseline.UUID, err)
+	if err := base.Snapshot(snapDir); err != nil {
+		return nil, err
 	}
 
 	if err = os.Mkdir(r.ShareDir(), 0o700); err != nil {
 		return nil, fmt.Errorf("create share directory: %w", err)
 	}
 
-	logrus.Debugf("created run %s for baseline %s", dir, baseline.UUID)
+	logrus.Debugf("created run %s for baseline %s", dir, base.UUID)
 	return r, nil
 }
 
@@ -293,7 +285,7 @@ func copyDir(src, dst string) error {
 }
 
 // cloneFile is a variable so tests can make it fail.
-var cloneFile = host.Platform.CloneFile
+var cloneFile = cloneAPFS
 
 // copyRegular creates name (which must not exist) in dst with in's content
 // and mode perm. It clones in when the volume allows, which takes no time

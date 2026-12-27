@@ -157,10 +157,6 @@ func removeOldExtractions(dir, stem, ext, keep string) {
 // (~/.machbox/vms). Each baseline lives in its own UUID-named subdirectory.
 func VMsDir() string { return vmsDir }
 
-// VMPath returns the baseline directory for the given VM UUID
-// (~/.machbox/vms/<uuid>).
-func VMPath(uuid string) string { return filepath.Join(VMsDir(), uuid) }
-
 // RunsDir returns the directory that holds disposable VM runs
 // (~/.machbox/runs). It is on the same volume as VMsDir so snapshots can be
 // APFS-cloned from baselines.

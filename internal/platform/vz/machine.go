@@ -1,3 +1,5 @@
+// Package vz runs VMs on Apple's Virtualization.framework. It knows no guest
+// system; internal/guest does.
 package vz
 
 import (
@@ -28,6 +30,8 @@ type Machine struct {
 	stateWatchOnce sync.Once
 	shutdownOnce   sync.Once
 	shutdownCh     chan struct{}
+
+	letSleep func() // set once started
 }
 
 var _ platform.Machine = (*Machine)(nil)
@@ -93,6 +97,7 @@ func (i *Machine) Start() error {
 	if err := i.vm.Start(); err != nil {
 		return fmt.Errorf("start VM: %w", err)
 	}
+	i.letSleep = keepAwake()
 	i.startStateWatcher()
 	return nil
 }
@@ -116,6 +121,9 @@ func (i *Machine) ShowGraphic() error {
 func (i *Machine) setShutdownState() {
 	i.shutdownOnce.Do(func() {
 		close(i.shutdownCh)
+		if i.letSleep != nil {
+			i.letSleep()
+		}
 	})
 }
 

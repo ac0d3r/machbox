@@ -6,9 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	vzhost "github.com/ac0d3r/machbox/internal/platform/vz"
-
 	vz "github.com/Code-Hex/vz/v4"
+	"golang.org/x/sys/unix"
 )
 
 // Fixed file names of a machbox baseline bundle.
@@ -27,10 +26,8 @@ const (
 //
 // A machbox baseline is a directory holding exactly the files named by the
 // constants above. Importers (see DecodeVBVM) produce a Bundle that points
-// at foreign files; Import turns it into a baseline.
+// at foreign files; Snapshot turns it into a baseline.
 type Bundle struct {
-	RootPath string
-
 	AuxiliaryStoragePath  string
 	HardwareModelPath     string
 	MachineIdentifierPath string
@@ -71,42 +68,8 @@ func LoadBundle(dir string) (*Bundle, error) {
 	return b, nil
 }
 
-// Import APFS-clones the bundle's files into dir, which must not exist, and
-// writes its config, producing a machbox baseline. b is not modified.
-func (b *Bundle) Import(dir string) (*Bundle, error) {
-	if err := b.validate(); err != nil {
-		return nil, err
-	}
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create bundle directory: %w", err)
-	}
-	dst, err := b.cloneInto(dir)
-	if err != nil {
-		return nil, err
-	}
-	if err := dst.writeConfig(); err != nil {
-		return nil, err
-	}
-	return dst, nil
-}
-
-// Snapshot APFS-clones the bundle's files into dir (which must exist), writes
-// its config, and returns a Bundle pointing at the clones. b is not modified, so the
-// baseline stays pristine while the snapshot boots; removing dir discards it.
-func (b *Bundle) Snapshot(dir string) (*Bundle, error) {
-	dst, err := b.cloneInto(dir)
-	if err != nil {
-		return nil, err
-	}
-	if err := dst.writeConfig(); err != nil {
-		return nil, err
-	}
-	return dst, nil
-}
-
 func bundleAt(dir string) *Bundle {
 	return &Bundle{
-		RootPath:              dir,
 		AuxiliaryStoragePath:  filepath.Join(dir, AuxiliaryStorageName),
 		HardwareModelPath:     filepath.Join(dir, HardwareModelName),
 		MachineIdentifierPath: filepath.Join(dir, MachineIdentifierName),
@@ -124,19 +87,15 @@ func (b *Bundle) files() []struct{ src, dst string } {
 	}
 }
 
-func (b *Bundle) cloneInto(dir string) (*Bundle, error) {
+// Snapshot APFS-clones the bundle's files into dir, which must exist, and
+// writes its config. Both must be on the same APFS volume. dir is then a baseline, or a run's copy of one, that
+// shares nothing written to it with b.
+func (b *Bundle) Snapshot(dir string) error {
 	for _, f := range b.files() {
-		if err := vzhost.Clone(f.src, filepath.Join(dir, f.dst)); err != nil {
-			return nil, err
+		if err := unix.Clonefile(f.src, filepath.Join(dir, f.dst), 0); err != nil {
+			return fmt.Errorf("APFS clonefile %s → %s: %w", f.src, dir, err)
 		}
 	}
-	dst := bundleAt(dir)
-	dst.CPUCount = b.CPUCount
-	dst.MemorySize = b.MemorySize
-	return dst, nil
-}
-
-func (b *Bundle) writeConfig() error {
 	data, err := json.MarshalIndent(bundleConfig{
 		Version:    bundleConfigVersion,
 		CPUCount:   b.CPUCount,
@@ -145,8 +104,7 @@ func (b *Bundle) writeConfig() error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(b.RootPath, BundleConfigName)
-	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, BundleConfigName), append(data, '\n'), 0o600); err != nil {
 		return fmt.Errorf("write bundle config: %w", err)
 	}
 	return nil

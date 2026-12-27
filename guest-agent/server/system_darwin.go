@@ -1,10 +1,13 @@
-package agent
+package server
 
 import (
 	"errors"
 
 	"golang.org/x/sys/unix"
 )
+
+// maxGroups is how many groups setgroups(2) takes (NGROUPS).
+const maxGroups = 16
 
 // procExited returns a channel closed once the child pid exits. Unlike a
 // wait it leaves the child to be reaped, so its id stays taken.
