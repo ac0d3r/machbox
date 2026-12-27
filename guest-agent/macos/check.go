@@ -17,8 +17,13 @@ import (
 	"howett.net/plist"
 )
 
+// checkFile is where the agent leaves its last CheckReport for Machbox
+// Setup, which cannot run the check itself: TCC would judge Full Disk Access
+// by Setup's grant, not the agent's.
+const checkFile = "/var/run/dev.machbox.guest.check.json"
+
 // check reports what is in place in this guest, and leaves the report in
-// agent.CheckFile for Machbox Setup.
+// checkFile for Machbox Setup.
 func check() (agent.CheckReport, error) {
 	r := agent.CheckReport{
 		AgentVersion:  agent.AgentVersion,
@@ -44,7 +49,7 @@ func check() (agent.CheckReport, error) {
 		}
 	}
 	r.Features = agent.WithSIP(r.Features, r.SIPDisabled)
-	if err := saveCheck(agent.CheckFile, r); err != nil {
+	if err := saveCheck(checkFile, r); err != nil {
 		fmt.Fprintf(os.Stderr, "save check: %v\n", err)
 	}
 	return r, nil

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -27,11 +28,19 @@ const (
 	maxBody = 1 << 20
 )
 
-// Server is the guest-agent HTTP API.
+// Server is the guest-agent HTTP API. The funcs are what depends on the
+// guest system.
 type Server struct {
 	Info       func() (GuestInfo, error)
 	Check      func() (CheckReport, error)
 	MountShare func(sharePath string) error
+
+	// LoginShell returns the login shell of user, a ValidUserName, for
+	// terminal sessions; if nil, it is /bin/sh.
+	LoginShell func(user string) string
+	// UserTempDir returns a user's own temporary directory, asked as that
+	// user (cred; nil: the agent's own), for TMPDIR; nil or "" sets none.
+	UserTempDir func(cred *syscall.Credential) string
 }
 
 // Serve handles requests until ctx is cancelled or the listener fails.

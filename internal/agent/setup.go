@@ -7,9 +7,6 @@ import (
 	"slices"
 )
 
-// AgentPath is where Machbox Setup installs the agent in the guest.
-const AgentPath = "/usr/local/libexec/machbox-guest"
-
 // Features a baseline can have. The agent itself is one; the rest are what
 // the agent's check finds in the guest.
 const (
@@ -43,12 +40,7 @@ func WithSIP(features []string, sipDisabled bool) []string {
 	return out
 }
 
-// CheckFile is where the agent leaves its last CheckReport for Machbox
-// Setup, which cannot run the check itself: TCC would judge Full Disk Access
-// by Setup's grant, not the agent's.
-const CheckFile = "/var/run/dev.machbox.guest.check.json"
-
-// CheckReport is what the agent's check finds (GET /v1/check, CheckFile).
+// CheckReport is what the agent's check finds (GET /v1/check).
 type CheckReport struct {
 	AgentVersion  string `json:"agent_version"`
 	ConsoleUser   string `json:"console_user,omitempty"`

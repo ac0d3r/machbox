@@ -43,6 +43,8 @@ func startAgent(t *testing.T) *testAgent {
 	}
 	ta := &testAgent{mounted: make(chan string, 1)}
 	srv := &Server{
+		LoginShell:  func(string) string { return "/test/shell" },
+		UserTempDir: func(*syscall.Credential) string { return "/test/tmp" },
 		Info: func() (GuestInfo, error) {
 			return GuestInfo{OSName: "macOS", AgentVersion: AgentVersion, Username: "root"}, nil
 		},

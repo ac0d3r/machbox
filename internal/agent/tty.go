@@ -57,10 +57,10 @@ const (
 	FrameExit   byte = 2 // exit status: big-endian int32; -1 if it did not run
 )
 
-// userNameRe is a macOS short user name.
+// userNameRe is a short user name, as macOS and Linux allow.
 var userNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,254}$`)
 
-// ValidUserName reports whether name is a macOS short user name. A name the
+// ValidUserName reports whether name is a short user name. A name the
 // guest reports is checked with it on both sides before it is used.
 func ValidUserName(name string) bool {
 	return userNameRe.MatchString(name)
@@ -142,7 +142,7 @@ func (s *Server) handleTTY(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	cmd, owner, err := ttyCommand(&req)
+	cmd, owner, err := s.ttyCommand(&req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -340,7 +340,7 @@ type ttyOwner struct{ uid, gid int }
 // credentials and login environment, the request's Env on top, a new
 // session with the terminal as its controlling one. It also returns who the
 // terminal must belong to, as login gives it: the user, group tty.
-func ttyCommand(req *TTYRequest) (*exec.Cmd, ttyOwner, error) {
+func (s *Server) ttyCommand(req *TTYRequest) (*exec.Cmd, ttyOwner, error) {
 	if !ValidUserName(req.User) {
 		return nil, ttyOwner{}, fmt.Errorf("user %q is not a valid user name", req.User)
 	}
@@ -358,7 +358,10 @@ func ttyCommand(req *TTYRequest) (*exec.Cmd, ttyOwner, error) {
 	}
 	ids, _ := u.GroupIds()
 	groups := loginGroups(uint32(gid), ids) // #nosec G115 -- parsed as 32 bits
-	shell := loginShell(req.User)
+	shell := "/bin/sh"
+	if s.LoginShell != nil {
+		shell = s.LoginShell(req.User)
+	}
 	owner := ttyOwner{uid: int(uid), gid: int(gid)}
 	if g, err := user.LookupGroup("tty"); err == nil {
 		if id, err := strconv.Atoi(g.Gid); err == nil {
@@ -381,8 +384,10 @@ func ttyCommand(req *TTYRequest) (*exec.Cmd, ttyOwner, error) {
 			Uid: uint32(uid), Gid: uint32(gid), Groups: groups, // #nosec G115 -- parsed as 32 bits
 		}
 	}
-	if tmp := userTempDir(cmd.SysProcAttr.Credential); tmp != "" {
-		cmd.Env = append([]string{"TMPDIR=" + tmp}, cmd.Env...) // the request's Env wins
+	if s.UserTempDir != nil {
+		if tmp := s.UserTempDir(cmd.SysProcAttr.Credential); tmp != "" {
+			cmd.Env = append([]string{"TMPDIR=" + tmp}, cmd.Env...) // the request's Env wins
+		}
 	}
 	return cmd, owner, nil
 }

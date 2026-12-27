@@ -155,16 +155,12 @@ func TestTTY(t *testing.T) {
 
 	// A terminal, the environment, the size and the exit status.
 	out, code := ttySession(t, c, "",
-		"/bin/sh", "-c", `[ -t 0 ] && [ -t 1 ] && echo tty; echo "$MACHBOX_TEST $USER"; stty size; echo "tmp=$TMPDIR"; exit 3`)
+		"/bin/sh", "-c", `[ -t 0 ] && [ -t 1 ] && echo tty; echo "$MACHBOX_TEST $USER"; stty size; echo "tmp=$TMPDIR shell=$SHELL"; exit 3`)
 	if code != 3 {
 		t.Errorf("exit status = %d, want 3 (output %q)", code, out)
 	}
 	u, _ := user.Current()
-	tmp, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"tty", "1 " + u.Username, "30 100", "tmp=" + strings.TrimSpace(string(tmp))} {
+	for _, want := range []string{"tty", "1 " + u.Username, "30 100", "tmp=/test/tmp shell=/test/shell"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output %q lacks %q", out, want)
 		}
@@ -187,7 +183,7 @@ func TestTTYRefuses(t *testing.T) {
 		{User: "-oops", Command: "/bin/true"},
 		{User: "root", Command: ""},
 	} {
-		if _, _, err := ttyCommand(req); err == nil {
+		if _, _, err := (&Server{}).ttyCommand(req); err == nil {
 			t.Errorf("ttyCommand(%+v) = nil error", req)
 		}
 	}

@@ -335,7 +335,7 @@ machbox does not configure the guest's clients: point them at the `host` in the 
 
 ## Packages
 
-The host and the guest system are separate. What is specific to a Mac as the host is in `internal/platform/vz`, behind the `platform.Platform` and `platform.Machine` interfaces; what is specific to macOS as a guest is in `internal/guest/macos`, behind `platform.GuestOS`, and in `guest-agent/macos`, which runs in the guest. Only `internal/host` names them: `host.Platform` is the host, `host.Guest` picks the guest system by the baseline's `guest_os` (macOS when the record has none). One exception: the agent's `tty_darwin.go`, a user's shell and temporary directory and watching a process exit, stays in `internal/agent`, whose tests need it.
+The host and the guest system are separate. What is specific to a Mac as the host is in `internal/platform/vz`, behind the `platform.Platform` and `platform.Machine` interfaces; what is specific to macOS as a guest is in `internal/guest/macos`, behind `platform.GuestOS`, and in `guest-agent/macos`, which runs in the guest. Only `internal/host` names them: `host.Platform` is the host, `host.Guest` picks the guest system by the baseline's `guest_os` (macOS when the record has none). `internal/agent` is the same for every guest system: what differs is passed to its `Server` by `guest-agent/<system>`. Its `procexit_darwin.go` depends on the kernel alone.
 
 | Package | Role |
 |---------|------|

@@ -29,8 +29,10 @@ func NewServer() *agent.Server {
 			live.IPs = interfaceIPs()
 			return live, nil
 		},
-		Check:      check,
-		MountShare: mountVirtioFS,
+		Check:       check,
+		MountShare:  mountVirtioFS,
+		LoginShell:  loginShell,
+		UserTempDir: userTempDir,
 	}
 }
 
