@@ -60,7 +60,7 @@ jobs:
         run: >
           go test -race
           ./internal/assets ./internal/db ./internal/gateway
-          ./internal/platform/macos/flow ./internal/sanitize
+          ./internal/platform/vz/flow ./internal/sanitize
 
   # One job for all: each would wait for a macOS runner of its own.
   macos:
