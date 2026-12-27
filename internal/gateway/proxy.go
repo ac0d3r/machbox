@@ -146,7 +146,7 @@ func (px *Proxy) rewrite(r *httputil.ProxyRequest) {
 func setQuery(raw string, drop []string, name, value string) string {
 	var out []string
 	if raw != "" {
-		for _, pair := range strings.Split(raw, "&") {
+		for pair := range strings.SplitSeq(raw, "&") {
 			k, _, _ := strings.Cut(pair, "=")
 			if uk, err := url.QueryUnescape(k); err == nil {
 				k = uk
@@ -170,7 +170,9 @@ const keyPlaceholder = "machbox"
 func keyPattern(key string) *regexp.Regexp {
 	var b strings.Builder
 	for _, r := range key {
-		b.WriteString("(?:" + regexp.QuoteMeta(string(r)) + "|")
+		b.WriteString("(?:")
+		b.WriteString(regexp.QuoteMeta(string(r)))
+		b.WriteString("|")
 		for _, c := range []byte(string(r)) {
 			fmt.Fprintf(&b, "(?i:%%%02X)", c)
 		}

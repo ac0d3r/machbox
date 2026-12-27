@@ -1,77 +1,25 @@
-package config
+package macos
 
 import (
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"strings"
+
+	"github.com/ac0d3r/machbox/internal/platform"
 
 	vz "github.com/Code-Hex/vz/v4"
 )
 
+// The guest display, in pixels.
 const (
-	// DisplayWidth and DisplayHeight size the guest display, in pixels.
-	DisplayWidth         = int64(1920)
-	DisplayHeight        = int64(1200)
+	displayWidth         = int64(1920)
+	displayHeight        = int64(1200)
 	displayPixelsPerInch = int64(80)
-
-	// NetworkNAT is vz NAT (vmnet): the system forwards the traffic.
-	NetworkNAT = "nat"
-	// NetworkGateway goes through machbox's user-mode gateway on the host,
-	// which enforces an egress policy and can capture the traffic.
-	NetworkGateway = "gateway"
 )
 
-var NetworkModes = []string{NetworkNAT, NetworkGateway}
-
-// ParseNetwork returns the network for mode: "none" (or empty) or one of
-// NetworkModes, case-insensitively.
-func ParseNetwork(mode string) (Network, error) {
-	if strings.EqualFold(mode, "none") || mode == "" {
-		return Network{}, nil
-	}
-	for _, m := range NetworkModes {
-		if strings.EqualFold(mode, m) {
-			return Network{Enable: true, Mode: m}, nil
-		}
-	}
-	return Network{}, fmt.Errorf("unknown network %q (none, %s)", mode, strings.Join(NetworkModes, ", "))
-}
-
-type Network struct {
-	Enable bool
-	Mode   string
-	// File is the VM end of a connected datagram socket (the gateway).
-	File *os.File
-}
-
-// Gateway reports whether n goes through the host gateway.
-func (n Network) Gateway() bool {
-	return n.Enable && n.Mode == NetworkGateway
-}
-
-type VMOptions struct {
-	// Disks are attached after the bundle's boot disk.
-	Disks   []StorageDisk
-	Shares  []ShareDir
-	Network Network
-}
-
-type ShareDir struct {
-	Dir      string
-	Tag      string
-	ReadOnly bool
-}
-
-type StorageDisk struct {
-	Path     string
-	ReadOnly bool
-}
-
-// NewMacVMConf returns the configuration that boots bundle with opts.
-func NewMacVMConf(bundle *Bundle, opts VMOptions) (*vz.VirtualMachineConfiguration, error) {
+// newVMConfig returns the configuration that boots bundle with opts.
+func newVMConfig(bundle *Bundle, opts platform.VMOptions) (*vz.VirtualMachineConfiguration, error) {
 	pcfg, err := newPlatformConf(bundle)
 	if err != nil {
 		return nil, fmt.Errorf("create platform configuration: %w", err)
@@ -90,7 +38,7 @@ func NewMacVMConf(bundle *Bundle, opts VMOptions) (*vz.VirtualMachineConfigurati
 		return nil, err
 	}
 	// The boot disk first, writable.
-	if err := configureStorage(vmcfg, append([]StorageDisk{{Path: bundle.DiskPath}}, opts.Disks...)); err != nil {
+	if err := configureStorage(vmcfg, append([]platform.StorageDisk{{Path: bundle.DiskPath}}, opts.Disks...)); err != nil {
 		return nil, err
 	}
 	if err := configurePointingDevices(vmcfg); err != nil {
@@ -127,7 +75,7 @@ func configureGraphics(vmcfg *vz.VirtualMachineConfiguration) error {
 	if err != nil {
 		return fmt.Errorf("create graphics device configuration: %w", err)
 	}
-	display, err := vz.NewMacGraphicsDisplayConfiguration(DisplayWidth, DisplayHeight, displayPixelsPerInch)
+	display, err := vz.NewMacGraphicsDisplayConfiguration(displayWidth, displayHeight, displayPixelsPerInch)
 	if err != nil {
 		return fmt.Errorf("create graphics display configuration: %w", err)
 	}
@@ -136,7 +84,7 @@ func configureGraphics(vmcfg *vz.VirtualMachineConfiguration) error {
 	return nil
 }
 
-func configureStorage(vmcfg *vz.VirtualMachineConfiguration, disks []StorageDisk) error {
+func configureStorage(vmcfg *vz.VirtualMachineConfiguration, disks []platform.StorageDisk) error {
 	devices := make([]vz.StorageDeviceConfiguration, 0, len(disks))
 	for _, d := range disks {
 		attachment, err := vz.NewDiskImageStorageDeviceAttachment(d.Path, d.ReadOnly)
@@ -194,7 +142,7 @@ func configureVirtioSocket(vmcfg *vz.VirtualMachineConfiguration) error {
 	return nil
 }
 
-func configureFileSystemDevice(vmcfg *vz.VirtualMachineConfiguration, shares []ShareDir) error {
+func configureFileSystemDevice(vmcfg *vz.VirtualMachineConfiguration, shares []platform.ShareDir) error {
 	var devices []vz.DirectorySharingDeviceConfiguration
 
 	for _, s := range shares {
@@ -221,7 +169,7 @@ func configureFileSystemDevice(vmcfg *vz.VirtualMachineConfiguration, shares []S
 	return nil
 }
 
-func configureNetwork(vmcfg *vz.VirtualMachineConfiguration, n Network) error {
+func configureNetwork(vmcfg *vz.VirtualMachineConfiguration, n platform.Network) error {
 	if !n.Enable {
 		return nil
 	}
@@ -230,11 +178,11 @@ func configureNetwork(vmcfg *vz.VirtualMachineConfiguration, n Network) error {
 		err        error
 	)
 	switch n.Mode {
-	case NetworkNAT:
+	case platform.NetworkNAT:
 		if attachment, err = vz.NewNATNetworkDeviceAttachment(); err != nil {
 			return fmt.Errorf("create NAT network device attachment: %w", err)
 		}
-	case NetworkGateway:
+	case platform.NetworkGateway:
 		if n.File == nil {
 			return errors.New("gateway network needs a socket")
 		}

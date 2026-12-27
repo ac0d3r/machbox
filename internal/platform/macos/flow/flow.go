@@ -1,4 +1,10 @@
-package vsock
+// Package flow works around a macOS guest's vsock, which stops sending after
+// about 230 KiB until the host sends something back, so data piles up in the
+// guest's send queue. Both ends therefore wrap the connection in a framed
+// stream where the receiver acknowledges what it has read and the sender
+// keeps at most window bytes unacknowledged: every ack lets the guest send
+// again. Linux guests do not need it.
+package flow
 
 import (
 	"encoding/binary"
@@ -11,11 +17,6 @@ import (
 	"time"
 )
 
-// A macOS guest stops sending on a vsock after about 230 KiB until the host
-// sends something back, so data piles up in the guest's send queue. Both
-// ends therefore wrap the connection in a framed stream where the receiver
-// acknowledges what it has read and the sender keeps at most window bytes
-// unacknowledged: every ack lets the guest send again.
 const (
 	frameData byte = iota
 	frameAck
@@ -47,9 +48,9 @@ type flowConn struct {
 	closed   bool
 }
 
-// FlowControl wraps c in the windowed framing both ends of the agent
+// Control wraps c in the windowed framing both ends of the agent
 // connection use. It is transparent to the protocol carried over it.
-func FlowControl(c net.Conn) net.Conn {
+func Control(c net.Conn) net.Conn {
 	fc := &flowConn{
 		Conn:    c,
 		rd:      newDeadline(),
@@ -59,6 +60,19 @@ func FlowControl(c net.Conn) net.Conn {
 	}
 	go fc.readLoop()
 	return fc
+}
+
+// Listener wraps every connection ln accepts in Control.
+func Listener(ln net.Listener) net.Listener { return listener{ln} }
+
+type listener struct{ net.Listener }
+
+func (l listener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return Control(c), nil
 }
 
 // broadcast wakes everyone waiting on changed; c.mu must be held.

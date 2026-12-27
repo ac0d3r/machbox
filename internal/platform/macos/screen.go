@@ -1,4 +1,4 @@
-package vm
+package macos
 
 /*
 #cgo LDFLAGS: -framework CoreGraphics

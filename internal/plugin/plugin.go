@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ac0d3r/machbox/pkg/vm/config"
-	"github.com/ac0d3r/machbox/pkg/vm/gateway"
+	"github.com/ac0d3r/machbox/internal/gateway"
+	"github.com/ac0d3r/machbox/internal/platform"
 
 	"gopkg.in/yaml.v3"
 )
@@ -57,7 +57,7 @@ type Workflow struct {
 	// Requires adds to the plugin's; after Parse it holds both.
 	Requires Requires `yaml:"requires"`
 	// Network is the guest network when machbox run has no --network:
-	// none (default) or a config.NetworkModes value, canonicalized by Parse.
+	// none (default) or a platform.NetworkModes value, canonicalized by Parse.
 	Network string `yaml:"network"`
 	// Egress is the gateway's policy, gateway.EgressNone if omitted; other
 	// networks refuse one.
@@ -454,7 +454,7 @@ func (p *Plugin) validate() error {
 }
 
 func (wf *Workflow) validate() error {
-	net, err := config.ParseNetwork(wf.Network)
+	net, err := platform.ParseNetwork(wf.Network)
 	if err != nil {
 		return err
 	}
@@ -463,7 +463,7 @@ func (wf *Workflow) validate() error {
 		return err
 	}
 	if len(wf.Proxies) > 0 && !net.Gateway() {
-		return fmt.Errorf("proxies need network %s", config.NetworkGateway)
+		return fmt.Errorf("proxies need network %s", platform.NetworkGateway)
 	}
 	hosts := map[string]bool{}
 	for i, px := range wf.Proxies {
@@ -599,10 +599,10 @@ func validateEnv(env map[string]string) error {
 
 // ParseEgress returns the gateway's policy named s (EgressNone if empty),
 // or "" for other networks, which refuse one.
-func ParseEgress(net config.Network, s string) (gateway.Egress, error) {
+func ParseEgress(net platform.Network, s string) (gateway.Egress, error) {
 	if !net.Gateway() {
 		if s != "" {
-			return "", fmt.Errorf("egress applies to network %s only", config.NetworkGateway)
+			return "", fmt.Errorf("egress applies to network %s only", platform.NetworkGateway)
 		}
 		return "", nil
 	}

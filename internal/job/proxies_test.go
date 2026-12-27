@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ac0d3r/machbox/internal/platform"
 	"github.com/ac0d3r/machbox/internal/plugin"
-	"github.com/ac0d3r/machbox/pkg/vm/config"
 )
 
 func TestProxiesLocal(t *testing.T) {
-	gw, err := config.ParseNetwork(config.NetworkGateway)
+	gw, err := platform.ParseNetwork(platform.NetworkGateway)
 	if err != nil {
 		t.Fatal(err)
 	}

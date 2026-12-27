@@ -30,10 +30,10 @@ package: build-agent
 	swiftc -O -parse-as-library -swift-version 5 \
 		-target arm64-apple-macos13.0 \
 		-o "$(APP_DIR)/Contents/MacOS/$(APP_NAME)" \
-		app/MachboxSetup.swift
+		macos/app/MachboxSetup.swift
 
-	cp app/Info.plist "$(APP_DIR)/Contents/"
-	cp "$(BUILD_DIR)/$(AGENT_NAME)" $(LABEL).plist app/install.sh "$(APP_DIR)/Contents/Resources/"
+	cp macos/app/Info.plist "$(APP_DIR)/Contents/"
+	cp "$(BUILD_DIR)/$(AGENT_NAME)" macos/$(LABEL).plist macos/app/install.sh "$(APP_DIR)/Contents/Resources/"
 
 	codesign --force --sign "$(SIGN_IDENTITY)" --options runtime "$(APP_DIR)"
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ac0d3r/machbox/pkg/vm/config"
+	"github.com/ac0d3r/machbox/internal/platform/macos"
 )
 
 func writeBaseline(t *testing.T) string {
@@ -18,8 +18,8 @@ func writeBaseline(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
-		config.AuxiliaryStorageName, config.HardwareModelName,
-		config.MachineIdentifierName, config.DiskName,
+		macos.AuxiliaryStorageName, macos.HardwareModelName,
+		macos.MachineIdentifierName, macos.DiskName,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
 			t.Fatal(err)
@@ -29,7 +29,7 @@ func writeBaseline(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, config.BundleConfigName), cfg, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, macos.BundleConfigName), cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -42,7 +42,7 @@ func TestCloneBaselineIsIndependent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := config.LoadBundle(dst)
+	got, err := macos.LoadBundle(dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,15 +50,15 @@ func TestCloneBaselineIsIndependent(t *testing.T) {
 		t.Errorf("hardware = %d cpu, %d bytes", got.CPUCount, got.MemorySize)
 	}
 	id, err := os.ReadFile(got.MachineIdentifierPath)
-	if err != nil || string(id) != config.MachineIdentifierName {
+	if err != nil || string(id) != macos.MachineIdentifierName {
 		t.Errorf("machine identifier = %q, %v", id, err)
 	}
 
 	if err := os.WriteFile(got.DiskPath, []byte("changed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	disk, err := os.ReadFile(filepath.Join(src, config.DiskName))
-	if err != nil || string(disk) != config.DiskName {
+	disk, err := os.ReadFile(filepath.Join(src, macos.DiskName))
+	if err != nil || string(disk) != macos.DiskName {
 		t.Errorf("source disk = %q, %v", disk, err)
 	}
 }
@@ -117,7 +117,7 @@ func TestBaselineLocks(t *testing.T) {
 
 func TestCloneBaselineRemovesPartialClone(t *testing.T) {
 	src := writeBaseline(t)
-	if err := os.Remove(filepath.Join(src, config.DiskName)); err != nil {
+	if err := os.Remove(filepath.Join(src, macos.DiskName)); err != nil {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "dst")

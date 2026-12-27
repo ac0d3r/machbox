@@ -165,6 +165,11 @@ func dnsZones(opts Options) []types.Zone {
 // forward copies frames from src to dst until src is closed. Frames from
 // the guest go through p; refused ones are only captured.
 func (g *Gateway) forward(src, dst net.Conn, p *policy) {
+	out, err := dst.(syscall.Conn).SyscallConn()
+	if err != nil {
+		logrus.Warnf("network gateway: %v", err)
+		return
+	}
 	refused := map[netip.Addr]struct{}{}
 	buf := make([]byte, 1<<16)
 	for {
@@ -192,8 +197,13 @@ func (g *Gateway) forward(src, dst net.Conn, p *policy) {
 				continue
 			}
 		}
-		// A full receiver drops the frame, like a busy link.
-		_, _ = dst.Write(frame)
+		// A full receiver drops the frame, like a busy link. Not dst.Write:
+		// on Linux it waits for room, so a guest that stops reading would
+		// block the gateway, and Close with it.
+		_ = out.Write(func(fd uintptr) bool {
+			_, _ = unix.Write(int(fd), frame) // #nosec G115 -- a file descriptor
+			return true
+		})
 	}
 }
 

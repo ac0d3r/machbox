@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ac0d3r/machbox/internal/gateway"
 	"github.com/ac0d3r/machbox/internal/plugin"
-	"github.com/ac0d3r/machbox/pkg/vm/gateway"
 )
 
 const demoPlugin = "../../testdata/plugins/demo"

@@ -6,6 +6,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -14,13 +16,26 @@ const (
 	pcapMagicMicrosec = 0xa1b2c3d4
 )
 
-// pcapWriter writes Ethernet frames in libpcap format. A nil writer drops
-// them.
+// maxCaptureSize caps the capture file: the guest decides how much it sends,
+// and must not fill the host's disk.
+const maxCaptureSize = 1 << 30
+
+// captureFlushDelay bounds what a crash loses of the capture.
+const captureFlushDelay = time.Second
+
+// pcapWriter writes Ethernet frames in libpcap format, until the file would
+// exceed max bytes. A nil writer drops them.
 type pcapWriter struct {
 	mu  sync.Mutex
 	f   *os.File
 	w   *bufio.Writer
 	err error
+	// flushing is set while a flush is due; closed once f is.
+	flushing, closed bool
+
+	max     int64
+	size    int64
+	dropped uint64 // frames, once full: none is written after the first
 }
 
 func newPcapWriter(path string) (*pcapWriter, error) {
@@ -29,7 +44,7 @@ func newPcapWriter(path string) (*pcapWriter, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &pcapWriter{f: f, w: bufio.NewWriterSize(f, 256<<10)}
+	p := &pcapWriter{f: f, w: bufio.NewWriterSize(f, 256<<10), max: maxCaptureSize}
 	var hdr [24]byte
 	binary.LittleEndian.PutUint32(hdr[0:], pcapMagicMicrosec)
 	binary.LittleEndian.PutUint16(hdr[4:], 2)
@@ -40,6 +55,7 @@ func newPcapWriter(path string) (*pcapWriter, error) {
 		_ = f.Close()
 		return nil, err
 	}
+	p.size = int64(len(hdr))
 	return p, nil
 }
 
@@ -60,8 +76,30 @@ func (p *pcapWriter) write(frame []byte) {
 	if p.err != nil {
 		return
 	}
+	size := int64(len(hdr) + n)
+	if p.dropped > 0 || p.size+size > p.max {
+		if p.dropped == 0 {
+			logrus.Warnf("network capture reached %d MiB; the guest's further traffic is not captured", p.max>>20)
+		}
+		p.dropped++
+		return
+	}
+	p.size += size
 	if _, p.err = p.w.Write(hdr[:]); p.err == nil {
 		_, p.err = p.w.Write(frame[:n])
+	}
+	if !p.flushing {
+		p.flushing = true
+		time.AfterFunc(captureFlushDelay, p.flush)
+	}
+}
+
+func (p *pcapWriter) flush() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.flushing = false
+	if p.err == nil && !p.closed {
+		p.err = p.w.Flush()
 	}
 }
 
@@ -71,6 +109,10 @@ func (p *pcapWriter) Close() error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.dropped > 0 {
+		logrus.Warnf("network capture is incomplete: %d later frames not captured", p.dropped)
+	}
+	p.closed = true
 	if p.err == nil {
 		p.err = p.w.Flush()
 	}

@@ -4,25 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"os"
-	"os/exec"
-	"strconv"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
-	boxvm "github.com/ac0d3r/machbox/pkg/vm"
-	"github.com/ac0d3r/machbox/pkg/vm/config"
-	"github.com/ac0d3r/machbox/pkg/vm/gateway"
-	"github.com/ac0d3r/machbox/pkg/vsock"
+	"github.com/ac0d3r/machbox/internal/gateway"
+	"github.com/ac0d3r/machbox/internal/host"
+	"github.com/ac0d3r/machbox/internal/platform"
 
 	"github.com/sirupsen/logrus"
 )
 
+const bootTimeout = 15 * time.Minute
+
 // BootOptions configures a run's VM.
 type BootOptions struct {
-	Network config.Network
+	Network platform.Network
 	// Capture, if not empty, is where the gateway writes its pcap.
 	Capture string
 	// Egress is the gateway's policy; "" is gateway.EgressNone.
@@ -51,19 +49,15 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	// Boot only returns after the VM has stopped (or the stop timed out).
 	defer stopNetwork()
 
-	vmcfg, err := r.VMConfig(config.VMOptions{Network: network})
+	inst, err := host.Platform.NewMachine(filepath.Join(r.dir, runSnapshotDir), r.vmOptions(network))
 	if err != nil {
-		return fmt.Errorf("create vm configuration: %w", err)
-	}
-	inst, err := boxvm.New(vmcfg)
-	if err != nil {
-		return fmt.Errorf("create vm instance: %w", err)
+		return fmt.Errorf("create vm: %w", err)
 	}
 	if err := inst.Start(); err != nil {
 		return fmt.Errorf("start vm: %w", err)
 	}
 	logrus.Info("VM started")
-	defer keepAwake()()
+	defer host.Platform.KeepAwake()()
 
 	// Cancel fn if the VM stops first.
 	var stoppedEarly atomic.Bool
@@ -80,14 +74,14 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer stopVM(inst)
+		defer platform.Stop(inst)
 		runErr = r.withGuest(ctx, inst, fn)
 	}()
 
 	var graphicErr error
 	if opts.GUI {
 		// Returns when the window is closed or the VM stops.
-		graphicErr = inst.ShowGraphic(config.DisplayWidth, config.DisplayHeight)
+		graphicErr = inst.ShowGraphic()
 		cancel()
 	}
 	<-done
@@ -102,38 +96,10 @@ func (r *Run) Boot(ctx context.Context, opts BootOptions, fn GuestFunc) error {
 	return runErr
 }
 
-// stopVM stops the VM at once and waits until it has released its files:
-// a run's snapshot is discarded, and setup has the user close the window, so
-// the guest need not shut down cleanly.
-func stopVM(inst *boxvm.VMInstance) {
-	if err := inst.Shutdown(); err != nil {
-		logrus.Warnf("stop the VM: %v", err)
-	}
-	select {
-	case <-inst.AlreadyShutdown():
-	case <-time.After(30 * time.Second):
-		logrus.Warn("timed out waiting for the VM to stop")
-	}
-}
-
-// keepAwake keeps the host from idle-sleeping, which would pause the
-// guest, until the returned func is called or machbox exits.
-func keepAwake() func() {
-	cmd := exec.Command("/usr/bin/caffeinate", "-i", "-w", strconv.Itoa(os.Getpid())) // #nosec G204 -- fixed command, our pid
-	if err := cmd.Start(); err != nil {
-		logrus.Warnf("keep the host awake: %v", err)
-		return func() {}
-	}
-	return func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}
-}
-
 // startNetwork starts the host gateway when n needs one and returns the
 // network for the VM configuration. stop closes the gateway, flushing the
 // capture; call it once the VM has stopped.
-func startNetwork(opts BootOptions) (_ config.Network, stop func(), err error) {
+func startNetwork(opts BootOptions) (_ platform.Network, stop func(), err error) {
 	n := opts.Network
 	if !n.Gateway() {
 		return n, func() {}, nil
@@ -154,23 +120,11 @@ func startNetwork(opts BootOptions) (_ config.Network, stop func(), err error) {
 	}, nil
 }
 
-// agentDialer dials the guest agent with the flow control its listener uses.
-func agentDialer(inst *boxvm.VMInstance) agent.DialFunc {
-	return func(ctx context.Context) (net.Conn, error) {
-		c, err := inst.ConnectVsock(ctx, agent.DefaultVsockPort)
-		if err != nil {
-			return nil, err
-		}
-		return vsock.FlowControl(c), nil
-	}
-}
-
-func (r *Run) withGuest(ctx context.Context, inst *boxvm.VMInstance, fn GuestFunc) error {
+func (r *Run) withGuest(ctx context.Context, inst platform.Machine, fn GuestFunc) error {
 	waitCtx, waitCancel := context.WithTimeout(ctx, bootTimeout)
 	defer waitCancel()
 
-	dial := agentDialer(inst)
-	client, info, err := agent.WaitReady(waitCtx, dial, time.Second)
+	client, info, err := agent.WaitReady(waitCtx, inst.DialAgent, time.Second)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			return fmt.Errorf("timed out after %s waiting for the guest agent", bootTimeout)

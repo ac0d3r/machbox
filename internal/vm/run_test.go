@@ -90,11 +90,11 @@ func TestShareCopyClonesOrCopies(t *testing.T) {
 	t.Cleanup(func() { cloneFile = orig })
 	for _, clone := range []bool{true, false} {
 		clones := 0
-		cloneFile = func(src, dir *os.File, name string) error {
+		cloneFile = func(in *os.File, dst *os.Root, name string, perm os.FileMode) error {
 			if !clone {
 				return unix.ENOTSUP
 			}
-			err := orig(src, dir, name)
+			err := orig(in, dst, name, perm)
 			if err == nil {
 				clones++
 			}

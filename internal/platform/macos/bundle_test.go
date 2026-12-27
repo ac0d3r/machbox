@@ -1,4 +1,4 @@
-package config
+package macos
 
 import (
 	"errors"
@@ -114,6 +114,11 @@ func TestSnapshotClonesWithoutMutatingBaseline(t *testing.T) {
 	snap, err := base.Snapshot(dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// A run boots the snapshot from its directory alone.
+	if loaded, err := LoadBundle(dir); err != nil || *loaded != *snap {
+		t.Errorf("loaded snapshot = %+v, %v; want %+v", loaded, err, snap)
 	}
 
 	if *base != orig {

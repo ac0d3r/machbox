@@ -10,10 +10,10 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ac0d3r/machbox/internal/gateway"
 	"github.com/ac0d3r/machbox/internal/job"
+	"github.com/ac0d3r/machbox/internal/platform"
 	"github.com/ac0d3r/machbox/internal/plugin"
-	"github.com/ac0d3r/machbox/pkg/vm/config"
-	"github.com/ac0d3r/machbox/pkg/vm/gateway"
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
@@ -78,7 +78,7 @@ func newRunCommand() *cobra.Command {
 					egress = string(wf.Egress)
 				}
 			}
-			if opts.Boot.Network, err = config.ParseNetwork(network); err != nil {
+			if opts.Boot.Network, err = platform.ParseNetwork(network); err != nil {
 				return err
 			}
 			if opts.Boot.Egress, err = plugin.ParseEgress(opts.Boot.Network, egress); err != nil {
@@ -116,12 +116,12 @@ func newRunCommand() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.Baseline, "vm", "m", "",
 		"baseline UUID or unique name (default: the only one meeting the workflow's requirements)")
 	cmd.Flags().StringVar(&network, "network", "",
-		fmt.Sprintf("guest network: none, %s (default: the workflow's network, else none)", strings.Join(config.NetworkModes, ", ")))
+		fmt.Sprintf("guest network: none, %s (default: the workflow's network, else none)", strings.Join(platform.NetworkModes, ", ")))
 	cmd.Flags().StringVar(&egress, "egress", "",
 		fmt.Sprintf("with --network %s, what the guest reaches: %s (default: the workflow's egress, else none)",
-			config.NetworkGateway, gateway.EgressNames))
+			platform.NetworkGateway, gateway.EgressNames))
 	cmd.Flags().BoolVar(&opts.Capture, "pcap", false,
-		fmt.Sprintf("save guest traffic to network.pcap in the job directory (needs --network %s)", config.NetworkGateway))
+		fmt.Sprintf("save guest traffic to network.pcap in the job directory (needs --network %s)", platform.NetworkGateway))
 	cmd.Flags().BoolVar(&opts.AllowLocalProxy, "allow-local-proxy", false,
 		"let the workflow's proxies reach the host and its networks (loopback, private, link-local), "+
 			"e.g. a model server on the host")

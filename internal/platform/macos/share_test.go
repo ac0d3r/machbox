@@ -1,4 +1,4 @@
-package job
+package macos
 
 import (
 	"strings"
@@ -20,7 +20,7 @@ func TestCheckShareAccess(t *testing.T) {
 		{"SIP off", &db.VM{Features: []string{agent.FeatureSIPDisabled}}, false},
 		{"full disk access", &db.VM{Features: []string{agent.FeatureFullDiskAccess}}, false},
 	} {
-		err := checkShareAccess(tc.vm)
+		err := (Platform{}).CheckBaseline(tc.vm)
 		if (err != nil) != tc.refused {
 			t.Errorf("%s: err = %v, refused %v", tc.name, err, tc.refused)
 		}
