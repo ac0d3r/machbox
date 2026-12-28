@@ -4,7 +4,6 @@
 import AppKit
 import CryptoKit
 import SwiftUI
-import SystemConfiguration
 
 let agentPath = "/usr/local/libexec/machbox-guest"
 let agentLabel = "dev.machbox.guest"
@@ -50,34 +49,6 @@ struct Extra: Identifiable {
     var done: (() -> Bool)? = nil
 }
 
-/// The Mac with this VM's chip, which macOS names "<user>'s Virtual Machine".
-let macName: String = {
-    var size = 0
-    sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
-    var buf = [CChar](repeating: 0, count: max(size, 1))
-    sysctlbyname("machdep.cpu.brand_string", &buf, &size, nil, 0)
-    let chip = String(cString: buf).replacingOccurrences(of: "(Virtual)", with: "")
-        .trimmingCharacters(in: .whitespaces)
-    return chip == "Apple M1" || chip == "Apple M2" ? "MacBook Air" : "MacBook Pro"
-}()
-
-/// The names macOS gives a new Mac; passed to sh as arguments, never parsed.
-let rename: Extra.Action = {
-    let owner = NSFullUserName().isEmpty ? NSUserName() : NSFullUserName()
-    let local = String(NSUserName().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
-        + "s-" + macName.replacingOccurrences(of: " ", with: "-")
-    let script = "scutil --set ComputerName \"$1\" && scutil --set LocalHostName \"$2\""
-    return .privileged("/bin/sh", ["-c", script, "sh", "\(owner)’s \(macName)", local])
-}()
-
-func renamed() -> Bool {
-    let names = [SCDynamicStoreCopyComputerName(nil, nil) as String?, SCDynamicStoreCopyLocalHostName(nil) as String?]
-    return names.allSatisfy { name in
-        guard let name else { return false }
-        return !name.contains("Virtual Machine") && !name.contains("Virtual-Machine")
-    }
-}
-
 /// trim.sh leaves this once everything is off. Read as a file: preferences are cached.
 func trimmed() -> Bool {
     NSDictionary(contentsOfFile: "/Library/Preferences/dev.machbox.guest.plist")?["trimmed"] as? Bool ?? false
@@ -92,11 +63,6 @@ let extras = [
           detail: "Runs x86_64 code.",
           actionTitle: "Install…",
           action: .privileged("/usr/sbin/softwareupdate", ["--install-rosetta", "--agree-to-license"])),
-    Extra(id: "rename", title: "Computer name",
-          detail: "Renames “…’s Virtual Machine” to “…’s \(macName)”.",
-          actionTitle: "Rename…",
-          action: rename,
-          done: renamed),
     Extra(id: "trim", title: "Unneeded macOS services",
           detail: "Turns off Siri, AirDrop, Spotlight, widgets, automatic updates and more, from the next boot. Sets a plain wallpaper and, with SIP off, removes assets such as dictionaries. Not easily undone.",
           actionTitle: "Turn Off…",

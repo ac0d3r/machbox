@@ -65,7 +65,6 @@ In the VM window that opens:
    |------|---------|
    | Xcode Command Line Tools | `clt` |
    | Rosetta 2 | `rosetta` |
-   | Computer name: "MacBook Pro" instead of "Virtual Machine" | — |
    | Unneeded macOS services: turn off | — |
 
    The last one turns off Siri, AirDrop, Spotlight, widgets, media analysis, automatic updates
