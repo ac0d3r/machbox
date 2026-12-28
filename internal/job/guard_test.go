@@ -37,8 +37,8 @@ func TestStepLogCapAndStderr(t *testing.T) {
 
 	j, wd := newManifestJob(t, `
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     env: {GREETING: hello}
@@ -82,8 +82,8 @@ func TestHostEnforcesStepTimeout(t *testing.T) {
 
 	j, wd := newManifestJob(t, `
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:

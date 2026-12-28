@@ -130,8 +130,8 @@ func statuses(j *Job) string {
 func TestAttachStepSkipped(t *testing.T) {
 	j, wd, c := attachJob(t, `
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:
@@ -153,8 +153,8 @@ workflows:
 func TestAttachStepFails(t *testing.T) {
 	j, wd, c := attachJob(t, `
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:
@@ -195,8 +195,8 @@ func (g ttyStub) ExecTTY(context.Context, *agent.TTYRequest) (io.ReadWriteCloser
 func TestRunEndsDuringSession(t *testing.T) {
 	j, wd, c := attachJob(t, `
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:
@@ -226,8 +226,8 @@ workflows:
 func TestStepErrorKeepsCause(t *testing.T) {
 	j, wd := newManifestJob(t, `
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:

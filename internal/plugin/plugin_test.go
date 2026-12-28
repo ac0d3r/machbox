@@ -85,7 +85,7 @@ func TestParseManifest(t *testing.T) {
 }
 
 func TestParseManifestErrors(t *testing.T) {
-	base := "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n"
+	base := "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n"
 	tests := map[string]string{
 		"version":             "manifest_version: 2\nname: p\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
 		"unknown field":       base + "    steps: [{id: a, run: [x], bogus: 1}]",
@@ -234,8 +234,8 @@ workflows:
 func TestStepEnviron(t *testing.T) {
 	p, err := Parse([]byte(`
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     inputs: {mode: {default: fast}}
@@ -268,8 +268,8 @@ workflows:
 func TestInputTypes(t *testing.T) {
 	p, err := Parse([]byte(`
 manifest_version: 1
-requires: {os: macos}
 name: p
+requires: {os: macos}
 workflows:
   w:
     inputs:
@@ -317,7 +317,7 @@ workflows:
 
 func TestWorkflowNetwork(t *testing.T) {
 	manifest := func(network string) string {
-		return "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n" + network + "    steps: [{id: a, run: [x]}]\n"
+		return "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n" + network + "    steps: [{id: a, run: [x]}]\n"
 	}
 	for in, want := range map[string]struct {
 		network string
@@ -353,7 +353,7 @@ func TestWorkflowNetwork(t *testing.T) {
 
 func TestWorkflowProxies(t *testing.T) {
 	manifest := func(network string, proxies ...string) string {
-		return "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    network: " + network +
+		return "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    network: " + network +
 			"\n    proxies: [" + strings.Join(proxies, ", ") + "]\n    steps: [{id: a, run: [x]}]\n"
 	}
 	p, err := Parse([]byte(manifest("gateway",
@@ -412,7 +412,7 @@ func TestWorkflowProxies(t *testing.T) {
 		"prefix crlf":    manifest("gateway", px("machbox.internal", https+", auth: {header: X-Key, prefix: \"a\\r\\nB: \", env: K}")),
 		"bad query":      manifest("gateway", px("machbox.internal", https+", auth: {query: 'a&b', env: K}")),
 		"unknown field":  manifest("gateway", px("machbox.internal", https+", key: K")),
-		"ai_proxy": "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    network: gateway\n" +
+		"ai_proxy": "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    network: gateway\n" +
 			"    ai_proxy: {upstream: 'https://api.openai.com'}\n    steps: [{id: a, run: [x]}]\n",
 	} {
 		_, err := Parse([]byte(m))
@@ -460,7 +460,7 @@ func TestProxyGateway(t *testing.T) {
 
 func TestStepAttach(t *testing.T) {
 	manifest := func(step string) string {
-		return "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    steps:\n      - " + step + "\n"
+		return "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    steps:\n      - " + step + "\n"
 	}
 	for in, want := range map[string]Attach{
 		"{id: a, run: [x]}":                                           {},
@@ -513,7 +513,7 @@ func TestStepAttach(t *testing.T) {
 
 // A workflow needs steps.
 func TestWorkflowNeedsSteps(t *testing.T) {
-	if _, err := Parse([]byte("manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    steps: []\n")); err == nil {
+	if _, err := Parse([]byte("manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    steps: []\n")); err == nil {
 		t.Error("a workflow without steps accepted")
 	}
 }

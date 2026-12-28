@@ -1,6 +1,7 @@
 package macos
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ type vbvmPlist struct {
 // machbox bundle (see Bundle.Snapshot) and the VirtualBuddy metadata is unused.
 func decodeVBVM(path string) (*Bundle, error) {
 	if path == "" {
-		return nil, fmt.Errorf("vbvm path is empty")
+		return nil, errors.New("vbvm path is empty")
 	}
 
 	stat, err := os.Stat(path)
@@ -75,7 +76,7 @@ func decodeVBVM(path string) (*Bundle, error) {
 
 func decodeDiskPath(rootPath string, pcfg vbvmPlist) (string, error) {
 	if len(pcfg.Hardware.StorageDevices) == 0 {
-		return "", fmt.Errorf("VirtualBuddy config has no storage devices")
+		return "", errors.New("VirtualBuddy config has no storage devices")
 	}
 
 	disk := pcfg.Hardware.StorageDevices[0].Backing.ManagedImage.Disk

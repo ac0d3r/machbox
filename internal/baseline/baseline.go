@@ -186,7 +186,8 @@ func applySetup(b *Baseline, res *platform.SetupResult) {
 }
 
 // Reconfigure sets an imported baseline up again, with the current guest
-// agent, then refreshes guest metadata in its record. The on-disk baseline is kept on failure.
+// agent, then refreshes guest metadata in its record. The on-disk baseline is
+// kept on failure.
 func Reconfigure(ctx context.Context, identifier string) (*Baseline, error) {
 	b, err := Resolve(identifier)
 	if err != nil {

@@ -73,10 +73,6 @@ func importDisk(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	info, err := in.Stat()
-	if err != nil {
-		return err
-	}
 	var head [16]byte
 	if _, err := in.ReadAt(head[:], 0); err != nil {
 		return fmt.Errorf("read image %s: %w", src, err)
@@ -87,29 +83,39 @@ func importDisk(src, dst string) error {
 		}
 		return os.Chmod(dst, 0o600)
 	}
+	// The reader would open whatever host file the image names.
+	if binary.BigEndian.Uint64(head[8:]) != 0 {
+		return fmt.Errorf("image %s needs a backing file; use a complete one", src)
+	}
+	if err := convertQcow2(in, dst); err != nil {
+		return fmt.Errorf("convert qcow2 image %s: %w", src, err)
+	}
+	return nil
+}
+
+func convertQcow2(in *os.File, dst string) error {
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	img, err := qcow2.Open(io.NewSectionReader(in, 0, info.Size()), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = img.Close() }()
+	if err := img.Readable(); err != nil {
+		return err
+	}
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- in the new baseline
 	if err != nil {
 		return err
 	}
 	defer out.Close()
-
-	// The reader would open whatever host file the image names.
-	if binary.BigEndian.Uint64(head[8:]) != 0 {
-		return fmt.Errorf("image %s needs a backing file; use a complete one", src)
-	}
-	img, err := qcow2.Open(io.NewSectionReader(in, 0, info.Size()), nil)
-	if err != nil {
-		return fmt.Errorf("open qcow2 image %s: %w", src, err)
-	}
-	defer func() { _ = img.Close() }()
-	if err := img.Readable(); err != nil {
-		return fmt.Errorf("qcow2 image %s: %w", src, err)
-	}
 	if err := out.Truncate(img.Size()); err != nil {
 		return err
 	}
 	if err := convert.Convert(out, img, convert.Options{}); err != nil {
-		return fmt.Errorf("convert qcow2 image %s: %w", src, err)
+		return err
 	}
 	return out.Close()
 }
@@ -122,12 +128,18 @@ func checkDisk(path string) error {
 		return err
 	}
 	defer f.Close()
-	var id [8]byte
-	if _, err := f.ReadAt(id[:5], 0x8001); err == nil && string(id[:5]) == "CD001" {
+	if hasMagic(f, 0x8001, "CD001") {
 		return errors.New("this is an installer ISO; use the distribution's cloud image for arm64")
 	}
-	if _, err := f.ReadAt(id[:], 512); err != nil || string(id[:]) != "EFI PART" {
+	if !hasMagic(f, 512, "EFI PART") {
 		return errors.New("not a bootable disk image; use the distribution's cloud image for arm64 (raw or qcow2)")
 	}
 	return nil
+}
+
+// hasMagic reports whether r holds magic at off.
+func hasMagic(r io.ReaderAt, off int64, magic string) bool {
+	buf := make([]byte, len(magic))
+	_, err := r.ReadAt(buf, off)
+	return err == nil && string(buf) == magic
 }

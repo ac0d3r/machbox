@@ -89,6 +89,7 @@ func TestProxyThroughHostProxy(t *testing.T) {
 
 // setEnvProxy makes the host's proxy u (none if nil) for the test.
 func setEnvProxy(t *testing.T, u *url.URL) {
+	t.Helper()
 	old := envProxy
 	envProxy = func(*http.Request) (*url.URL, error) { return u, nil }
 	t.Cleanup(func() { envProxy = old })

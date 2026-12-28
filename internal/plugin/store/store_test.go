@@ -18,9 +18,9 @@ import (
 )
 
 const manifest = `manifest_version: 1
-requires: {os: macos}
 name: demo
 version: %s
+requires: {os: macos}
 workflows:
   info:
     steps:
@@ -62,6 +62,7 @@ func tarGz(t *testing.T, entries ...entry) []byte {
 }
 
 func pluginArchive(t *testing.T, version string) []byte {
+	t.Helper()
 	return tarGz(t,
 		entry{name: "machbox-demo/", typ: tar.TypeDir, mode: 0o755},
 		entry{name: "machbox-demo/plugin.yml", body: strings.Replace(manifest, "%s", version, 1), mode: 0o644},
@@ -78,6 +79,7 @@ type fakeGitHub struct {
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
+	t.Helper()
 	f := &fakeGitHub{archives: map[string][]byte{}, digests: map[string]string{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
