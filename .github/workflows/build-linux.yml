@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 30
     env:
       SWIFT: swift-6.3.2-RELEASE
+      SWIFT_SHA256: 34ef6e0b78bc264321c701b20de452a8a0740f493e1849eab18c7b6a91a57e50
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,8 +47,9 @@ jobs:
         run: |
           sudo apt-get install -y -qq --no-install-recommends xorriso
           mkdir -p "$RUNNER_TEMP/swift" "$RUNNER_TEMP/linux-only"
-          curl -fsSL "https://download.swift.org/swift-6.3.2-release/ubuntu2404-aarch64/$SWIFT/$SWIFT-ubuntu24.04-aarch64.tar.gz" |
-            tar -xz -C "$RUNNER_TEMP/swift" --strip-components 1
+          curl -fsSL -o "$RUNNER_TEMP/swift.tar.gz" "https://download.swift.org/swift-6.3.2-release/ubuntu2404-aarch64/$SWIFT/$SWIFT-ubuntu24.04-aarch64.tar.gz"
+          echo "$SWIFT_SHA256  $RUNNER_TEMP/swift.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/swift.tar.gz" -C "$RUNNER_TEMP/swift" --strip-components 1
           cd "$RUNNER_TEMP/swift/usr/lib/swift"
           for f in *; do
             case $f in clang|host|linux|apinotes|migrator|pm) ;; *) mv "$f" "$RUNNER_TEMP/linux-only/" ;; esac
