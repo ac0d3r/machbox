@@ -1,9 +1,8 @@
 name: Build
 
+# The fallback for build-linux.yml, which makes the releases. Run on a tag, it
+# releases too.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
