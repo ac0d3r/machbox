@@ -81,7 +81,7 @@ jobs:
           macos-arm64-clang -L"$SDKROOT/usr/lib/swift" -Wl,-rpath,/usr/lib/swift \
             -o "$app/MacOS/Machbox Setup" "$RUNNER_TEMP/setup.o"
           cp macos/app/Info.plist "$app/"
-          cp build/machbox-guest macos/dev.machbox.guest.plist macos/app/install.sh "$app/Resources/"
+          cp build/machbox-guest macos/dev.machbox.guest.plist macos/app/install.sh macos/app/trim.sh "$app/Resources/"
           # Signing the app signs the agent in it again.
           rcodesign sign --code-signature-flags runtime \
             --binary-identifier Contents/Resources/machbox-guest:dev.machbox.guest \
