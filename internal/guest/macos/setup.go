@@ -32,7 +32,10 @@ const setupHint = "run Machbox Setup from the MachboxGuest volume in the VM wind
 // in either state; plugins that need it disabled say so in their requirements.
 // Cancelling ctx stops the VM and fails the setup. The caller holds the
 // baseline's exclusive lock until it has saved the result.
-func (Guest) Setup(ctx context.Context, dir string) (*platform.SetupResult, error) {
+func (Guest) Setup(ctx context.Context, dir string, mode platform.SetupMode) (*platform.SetupResult, error) {
+	if mode == platform.SetupAgent {
+		return nil, errors.New("a macOS baseline's agent is updated in the VM window; run without --agent-only")
+	}
 	// Main thread is pinned in main(); do not UnlockOSThread.
 	interrupted := ctx
 	ctx, cancel := context.WithCancel(ctx)

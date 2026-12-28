@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -12,10 +11,10 @@ import (
 	"github.com/ac0d3r/machbox/internal/job"
 	"github.com/ac0d3r/machbox/internal/platform"
 	"github.com/ac0d3r/machbox/internal/plugin"
+	"github.com/ac0d3r/machbox/internal/terminal"
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 func newRunCommand() *cobra.Command {
@@ -89,7 +88,7 @@ func newRunCommand() *cobra.Command {
 				}
 				logrus.Infof("workflow %s sets the guest network to %s; --network none turns it off", wf.Name, desc)
 			}
-			if wf.Attaches() && (!isTerminal(os.Stdin) || !isTerminal(os.Stdout)) {
+			if wf.Attaches() && !terminal.Interactive() {
 				if !slices.ContainsFunc(wf.Steps, func(st *plugin.Step) bool { return !st.Attach.Enabled }) {
 					return fmt.Errorf("workflow %s is terminal sessions only, and stdin and stdout are not a terminal", wf.Name)
 				}
@@ -132,8 +131,4 @@ func printWorkflows(cmd *cobra.Command, p *plugin.Plugin) {
 	for _, name := range slices.Sorted(maps.Keys(p.Workflows)) {
 		fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", name)
 	}
-}
-
-func isTerminal(f *os.File) bool {
-	return term.IsTerminal(int(f.Fd())) // #nosec G115 -- a file descriptor
 }

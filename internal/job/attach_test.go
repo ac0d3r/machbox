@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"os/user"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
+
+	"github.com/creack/pty"
 )
 
 // The session command must pass every argument through two shells intact:
@@ -180,7 +183,7 @@ workflows:
 // session.
 type ttyStub struct {
 	*agent.Client
-	stream *stuckStream
+	stream io.ReadWriteCloser
 	opened func() // called once the session is open
 }
 
@@ -204,13 +207,19 @@ workflows:
       - {id: session, attach: true}
       - {id: after, run: [/usr/bin/true], when: always}
 `)
-	_, tty := keyboard(t)
+	ptmx, tty, err := pty.Open()
+	if err != nil {
+		t.Skipf("no pseudo-terminal: %v", err)
+	}
+	t.Cleanup(func() { _ = ptmx.Close(); _ = tty.Close() })
+	stream, guest := net.Pipe() // a guest that sends nothing
+	t.Cleanup(func() { _ = guest.Close() })
 	sessionIn = tty
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	g := ttyStub{
 		Client: c,
-		stream: &stuckStream{closed: make(chan struct{})},
+		stream: stream,
 		opened: func() { time.AfterFunc(100*time.Millisecond, cancel) },
 	}
 	if err := j.execute(ctx, g, wd, nil); err != nil {

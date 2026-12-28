@@ -58,7 +58,7 @@ flowchart LR
 
     subgraph Setup["Setup: boots the baseline itself"]
         Mac["<b>Machbox Setup</b><br>the user runs it in the VM window"]
-        Lin["<b>cloud-init</b><br>no window, no network"]
+        Lin["<b>cloud-init</b><br>installs the agent by itself"]
         Check["<b>Check</b><br>by the agent"]
     end
 
@@ -79,14 +79,15 @@ flowchart LR
     style Setup fill:#fef2f2,stroke:#dc2626,color:#0f172a
 ```
 
-`vm import` does all of this; `vm setup` repeats the setup of a baseline, e.g. to update the agent.
+`vm import` does all of this; `vm setup` repeats the setup of a baseline, to update the agent or install tools.
 
 | | macOS | Linux |
 |---|---|---|
 | Files in `~/.machbox/vms/<uuid>/` | `Disk.img`, `AuxiliaryStorage`, `HardwareModel`, `MachineIdentifier`, `config.json` | `Disk.img`, `EFIVariables`, `MachineIdentifier` |
 | Hardware | as in VirtualBuddy | 4 CPUs, 4 GiB of memory, 64 GiB sparse disk |
 | Agent installed from | `guest.dmg` | `linux-seed.iso`; `vm setup` has the old agent install the new one |
-| Check | every few seconds until the window closes; the last one that passed counts | after a clean shutdown and a second boot, without the seed disk |
+| Tools installed in | the VM window | a terminal, in a boot of its own with `nat`; `vm setup --agent-only` skips it |
+| Check | every few seconds until the window closes; the last one that passed counts | after a clean shutdown and another boot, without the seed disk or a network |
 | Terminal user | the one logged in automatically | the first ordinary user who can log in, e.g. `ubuntu` |
 
 - **Valid** only once checked: a directory without `baseline.json` is an unfinished import.

@@ -14,9 +14,18 @@ Download a cloud image for **arm64** with cloud-init and systemd, raw or qcow2 (
 machbox vm import ubuntu-26.04-server-cloudimg-arm64.img ubuntu
 ```
 
-It installs the guest agent by itself, without a window. `machbox vm setup ubuntu`
-updates the agent after a Machbox release. Workflows run in it if their plugin has
-`requires: {os: linux}`.
+It installs the guest agent by itself, without a window. Workflows run in it if their
+plugin has `requires: {os: linux}`.
+
+To install the tools your plugins need:
+
+```bash
+machbox vm setup ubuntu
+```
+
+It updates the agent, then opens a terminal in the guest, with network access, as the
+image's user (`ubuntu`, who can use `sudo`). Exit the shell to finish: what you installed
+is then in every run. Closing the terminal window instead can lose the last changes.
 
 ## Create a Base VM with VirtualBuddy
 
@@ -122,8 +131,8 @@ guest a name such as `http://machbox.internal`, which forwards to the workflow's
 provider and adds the API key on the host. Configure each agent you install as its
 own documentation says for a custom API endpoint: the base URL it would use for the
 provider, with the proxy's `host` as the host, and any placeholder API key (not a
-subscription login). For Claude Code, e.g. in `~/.zprofile` (attach sessions run a
-login shell):
+subscription login). For Claude Code, e.g. in `~/.zprofile`, or `~/.profile` on Linux
+(attach sessions run a login shell):
 
 ```sh
 export ANTHROPIC_BASE_URL=http://machbox.internal
@@ -142,13 +151,19 @@ To install a new agent after a Machbox release, or set up more later, run:
 machbox vm setup <uuid-or-name>
 ```
 
-In the VM window, open Machbox Setup again
-as above: it shows **Update Agent…** when the installed agent is another build, and asks
-for the password again, which also refreshes automatic login.
+It changes the baseline itself, even if it then fails: to be able to go back,
+[duplicate the baseline](#duplicate-a-baseline) first.
+
+Linux: it opens a terminal, [as above](#import-a-linux-cloud-image); with `--agent-only`
+it just updates the agent.
+
+macOS: in the VM window, open Machbox Setup again as above: it shows **Update Agent…**
+when the installed agent is another build, and asks for the password again, which also
+refreshes automatic login.
 
 `machbox vm import`, `machbox vm setup` and `machbox vm list` print each baseline's
 agent version and [features](./architecture.md#baselines), recorded when the setup
-window closed. `machbox run` only picks baselines that have the features a plugin
+ended. `machbox run` only picks baselines that have the features a plugin
 requires.
 
 ## Duplicate a Baseline

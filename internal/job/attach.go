@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/agent"
+	"github.com/ac0d3r/machbox/internal/terminal"
 
 	"github.com/sirupsen/logrus"
 )
@@ -36,7 +37,7 @@ var (
 // if it could not open or broke; the command's exit status is the person's,
 // and the run ending (ctx) ends the session, which is no failure either.
 func (j *Job) attach(ctx context.Context, g Guest, wd agent.WorkDir, args, env []string) error {
-	tg, ok := g.(ttyGuest)
+	tg, ok := g.(terminal.Guest)
 	if !ok {
 		return errors.New("this guest cannot open a terminal")
 	}
@@ -47,7 +48,7 @@ func (j *Job) attach(ctx context.Context, g Guest, wd agent.WorkDir, args, env [
 	if !agent.ValidUserName(user) { // from the guest, which a sample may control
 		return fmt.Errorf("guest console user %q is not a valid user name", user)
 	}
-	if err := giveWorkDir(ctx, tg, user, wd.WorkPath); err != nil {
+	if err := giveWorkDir(ctx, g, user, wd.WorkPath); err != nil {
 		return err
 	}
 	j.banner(os.Stderr, user, wd.WorkPath, args)
@@ -55,11 +56,16 @@ func (j *Job) attach(ctx context.Context, g Guest, wd agent.WorkDir, args, env [
 	if err != nil {
 		return err
 	}
-	argv := []string{"/bin/sh", "-c", sessionCommand(args)}
-	code, err := runTTY(ctx, tg, sessionIn, sessionOut, user, wd.WorkPath, argv, env)
+	code, err := terminal.Run(ctx, tg, sessionIn, sessionOut, agent.TTYRequest{
+		User:    user,
+		Command: "/bin/sh",
+		Args:    []string{"-c", sessionCommand(args)},
+		WorkDir: wd.WorkPath,
+		Env:     env,
+	})
 	restore()
 	switch {
-	case errors.Is(err, errDisconnected):
+	case errors.Is(err, terminal.ErrDisconnected):
 		fmt.Fprintln(os.Stderr)
 		logrus.Info("session disconnected")
 	case ctx.Err() != nil:
