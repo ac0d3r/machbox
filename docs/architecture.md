@@ -1,113 +1,128 @@
 # Architecture
 
-machbox runs macOS guests on Apple's `Virtualization.framework`. The core does four things:
-
-- **[Baselines](#baselines)**: import a VirtualBuddy VM once, keep it in machbox's own bundle format.
-- **[Runs](#runs)**: every boot works on an APFS copy-on-write snapshot plus a read-only share, discarded afterwards.
-- **[Guest agent](#guest-agent)**: an HTTP API inside the guest, reached over virtio-vsock, that runs host-issued tasks and terminal sessions.
-- **[Network](#network)**: none by default; `--network gateway` goes through a host gateway that enforces an egress policy.
-
-[Plugins and jobs](#plugins-and-jobs) build on them: a job runs one plugin workflow in one run. The modules, and what crosses the line between host and guest:
+machbox runs plugin workflows in disposable macOS and Linux guests on Apple's `Virtualization.framework`.
 
 ```mermaid
 flowchart LR
-    subgraph Host["Host · trusted"]
-        direction TB
-        CLI["CLI<br>cmd"]
-        Job["jobs<br>internal/job"]
-        Run["runs and boot<br>internal/run · internal/guest/macos · internal/platform/vz"]
-        GW["network gateway<br>internal/gateway"]
-        Store[("~/.machbox<br>vms · runs · jobs · plugins")]
-    end
-    subgraph Guest["Guest VM · hostile once a sample runs"]
-        Agent["guest agent<br>machbox-guest"]
-        Task["steps · attach sessions"]
-    end
-    Net(("Internet / LAN<br>AI upstream"))
+    Base[("<b>Baseline</b><br>a VM set up once")]
+    Inputs["<b>Inputs</b><br>sample, options"]
+    Plugin["<b>Plugin</b><br>workflow, tools"]
 
-    CLI --> Job
-    Job -->|boot| Run
-    Run -->|snapshot, share| Store
-    Job -->|job.json, logs, outputs| Store
-    Run -->|disk, virtiofs, vsock, virtio-net| Guest
-    Run -->|starts, gateway network only| GW
-    Job <-->|HTTP and tty over vsock| Agent
-    Agent --> Task
-    Guest <-->|frames| GW
-    GW -->|egress policy, proxies| Net
+    subgraph VM["Disposable VM"]
+        Agent["<b>Agent</b>"]
+        Step["<b>Steps</b><br>tools, sample"]
+        NIC["<b>Network card</b><br>optional"]
+        Agent --> Step
+        Agent ~~~ NIC
+    end
+
+    Out[("<b>Results</b><br>logs, outputs")]
+    subgraph GW["Gateway"]
+        Stack["<b>gvisor-tap-vsock</b><br>every frame checked"]
+        Egress["<b>Egress policy</b><br>none, public, all"]
+        Proxy["<b>Proxies</b><br>add the API key"]
+    end
+    Net(("Internet"))
+    API(["api.example.com"])
+
+    Base -->|"disk: snapshot"| VM
+    Inputs -->|arguments| Plugin
+    Plugin -->|"vsock: step by step"| Agent
+    Plugin -->|"virtiofs: tools + sample, read-only"| VM
+    Step -->|"vsock: pulled by the host"| Out
+    NIC -->|"all traffic"| Stack
+    Stack -->|"other addresses"| Egress --> Net
+    Stack -->|"machbox.internal"| Proxy -->|upstream| API
+
+    classDef host fill:#dbeafe,stroke:#2563eb,color:#0f172a
+    classDef guest fill:#fecaca,stroke:#dc2626,color:#0f172a
+    classDef ext fill:#e5e7eb,stroke:#6b7280,color:#0f172a
+    class Base,Inputs,Plugin,Out,Stack,Egress,Proxy host
+    class Agent,Step,NIC guest
+    class Net,API ext
+    style GW fill:#eff6ff,stroke:#2563eb,color:#0f172a
+    style VM fill:#fef2f2,stroke:#dc2626,stroke-width:2px,color:#0f172a
 ```
+
+One pass through this is a job. Blue is the trusted host, red the guest, hostile once a sample runs, grey the outside, here and below.
+
+- The guest cannot write to the host: the host pulls the results, with its own caps and timeouts.
+- There is no network by default; `nat` goes around the gateway, so no policy applies.
 
 ## Baselines
 
-A baseline is made once and then only cloned. `vm import` runs setup right after cloning; `vm setup` runs it again later:
-
 ```mermaid
 flowchart LR
-    VB[".vbvm<br>VirtualBuddy"] -->|vm import: clone boot files| B["vms/UUID/"]
-    B -->|setup: GUI boot, guest.dmg, nat| S["Machbox Setup<br>installs agent, auto-login"]
-    S -->|ready check passes| R["baseline.json<br>OS + features"]
-    R -->|each run: CoW snapshot| Run["disposable run"]
+    VB["<b>.vbvm</b><br>VirtualBuddy, macOS"]
+    Img["<b>Cloud image</b><br>raw or qcow2, Linux"]
+
+    subgraph Setup["Setup: boots the baseline itself"]
+        Mac["<b>Machbox Setup</b><br>the user runs it in the VM window"]
+        Lin["<b>cloud-init</b><br>no window, no network"]
+        Check["<b>Check</b><br>by the agent"]
+    end
+
+    Base[("<b>Baseline</b><br>disk + baseline.json")]
+    Run["<b>Disposable VM</b><br>one per machbox run"]
+
+    VB -->|APFS clone| Mac -->|agent, automatic login| Check
+    Img -->|convert to raw| Lin -->|agent| Check
+    Check -->|passed| Base
+    Base -->|"snapshot (APFS clone)"| Run
+
+    classDef host fill:#dbeafe,stroke:#2563eb,color:#0f172a
+    classDef guest fill:#fecaca,stroke:#dc2626,color:#0f172a
+    classDef ext fill:#e5e7eb,stroke:#6b7280,color:#0f172a
+    class Base host
+    class Mac,Lin,Check,Run guest
+    class VB,Img ext
+    style Setup fill:#fef2f2,stroke:#dc2626,color:#0f172a
 ```
 
-`machbox vm import <path.vbvm> <name>` reads the VirtualBuddy bundle once (`.vbdata/Config.plist`), then APFS-clones only the files machbox boots from into `~/.machbox/vms/<uuid>/`:
+`vm import` does all of this; `vm setup` repeats the setup of a baseline, e.g. to update the agent.
 
-```
-AuxiliaryStorage  HardwareModel  MachineIdentifier
-Disk.img          config.json    # {"version":1,"cpu_count":…,"memory_size":…}
-```
+| | macOS | Linux |
+|---|---|---|
+| Files in `~/.machbox/vms/<uuid>/` | `Disk.img`, `AuxiliaryStorage`, `HardwareModel`, `MachineIdentifier`, `config.json` | `Disk.img`, `EFIVariables`, `MachineIdentifier` |
+| Hardware | as in VirtualBuddy | 4 CPUs, 4 GiB of memory, 64 GiB sparse disk |
+| Agent installed from | `guest.dmg` | `linux-seed.iso`; `vm setup` has the old agent install the new one |
+| Check | every few seconds until the window closes; the last one that passed counts | after a clean shutdown and a second boot, without the seed disk |
+| Terminal user | the one logged in automatically | the first ordinary user who can log in, e.g. `ubuntu` |
 
-Once setup succeeds, `baseline.json` next to them records the baseline: name, guest OS, agent version and features. A directory without one, an import in progress or an interrupted one, is not a baseline. Record writes take a lock (`vms/.records.lock`) so names stay unique.
-
-`vm duplicate` clones a baseline the same way, keeping its machine identity.
-
-Commands coordinate through a `flock` on the baseline directory. `vm import` and `vm setup` hold it exclusively until the record is saved, and `vm remove` while it deletes; copying it (a run's snapshot, `vm duplicate`) holds it shared, only while copying. So copies go on together, but never of a baseline mid-write or mid-removal. Nothing waits: a command that finds a conflicting lock fails at once, since setup can take an hour.
-
-Booting never reads VirtualBuddy metadata again.
-
-Import and `vm setup` boot the baseline with a GUI, `nat` networking and `guest.dmg` attached. The user runs Machbox Setup from it. Until the window closes, the host has the agent check the guest every few seconds (`GET /v1/check`); the baseline is ready once a compatible [agent](#guest-agent) answers with automatic login on. The DMG is embedded in the binary and extracted to `data/guest-<sha256[:12]>.dmg` only when needed, atomically and read-only.
-
-When the window closes, the host records the guest's OS version and the baseline's **features** from the last ready check: `agent`, `autologin`, and whichever of `rosetta`, `clt`, `full-disk-access` are in place, plus `sip-disabled` when SIP is off (`agent.Features`). Only import and setup change a baseline, so the record stays accurate. Plugins that need SIP off require `sip: disabled`, plugins that need tools require `features`, and baselines are chosen by those records before boot; after boot, SIP is confirmed against the live guest.
+- **Valid** only once checked: a directory without `baseline.json` is an unfinished import.
+- **Features** in `baseline.json`, e.g. `rosetta` or `sip-disabled`, are matched with a plugin's `requires`. A plugin is for macOS unless it requires `os: linux`.
+- **Clones** are instant and take no space until changed, but need the source on the same APFS volume as `~/.machbox`. Only a qcow2 image can be elsewhere.
+- **Locks**: a baseline being set up or removed cannot be used; commands fail at once instead of waiting.
+- **qcow2** images with a backing file are refused: it could be any file on the host.
 
 ## Runs
 
-A run (`internal/run.Run`) owns one directory, `~/.machbox/runs/run-*/`:
-
-| Path | Purpose |
-|------|---------|
-| `vm/` | clones of the baseline's files, bootable by themselves; the baseline itself is never modified |
-| `share/` | host files exposed to the guest read-only via virtiofs (`agent.ShareTag`) |
-| `.lock` | exclusive `flock` held for the run's lifetime |
-
-`Close` removes the directory. Runs whose owner died (lock acquirable) are swept by the next `run.New`.
-
-A job boots its run like this (`Run.Boot`); the VM is stopped at once when the steps are done, also with `--gui`, since the snapshot is discarded anyway:
-
 ```mermaid
-sequenceDiagram
-    participant J as job (internal/job)
-    participant R as run (internal/run)
-    participant G as gateway
-    participant V as VM (Virtualization.framework)
-    participant A as guest agent
+%%{init: {"flowchart": {"wrappingWidth": 320, "rankSpacing": 70}}}%%
+flowchart LR
+    subgraph Work["A failure or Ctrl-C skips to the cleanup"]
+        direction LR
+        Prepare["<b>1. Prepare</b><br>• pick a baseline<br>• take a snapshot of it<br>• share the plugin: tools, inputs"]
+        Boot["<b>2. Boot</b><br>• start the gateway and the VM<br>• wait for the agent<br>• check version, requirements"]
+        Session["<b>3. Session</b><br>• macOS: wait for automatic login<br>• Linux: nobody logs in, go on<br>• both: set up share and workdir"]
+        Steps["<b>4. Steps</b><br>• run them one by one<br>• stream logs, pull outputs<br>• record each result"]
+        Prepare --> Boot --> Session --> Steps
+    end
+    Clean["<b>5. Clean up</b><br>• stop the VM, close the gateway<br>• discard the snapshot<br>• record the job's result"]
+    Steps --> Clean
 
-    J->>R: New: lock runs/run-*/, clone the baseline into vm/
-    J->>R: copy the plugin and file inputs into share/
-    R->>G: start, gateway network only
-    R->>V: configure and start, caffeinate the host
-    Note over R,V: snapshot disk, read-only virtiofs share,<br/>vsock, network device if any
-    loop every second, up to 15 min
-        R->>A: GET /v1/info over vsock
-    end
-    R->>R: AgentVersion must match the host's
-    J->>J: workflow requirements, SIP read live
-    loop up to 5 min
-        J->>A: GET /v1/info until a console user is logged in
-    end
-    J->>A: POST /v1/workdir, then the steps
-    R->>V: stop
-    R->>G: close, flush network.pcap
-    J->>R: Close removes runs/run-*/
+    classDef stage fill:#dbeafe,stroke:#2563eb,color:#0f172a,text-align:left
+    classDef differs fill:#fef9c3,stroke:#ca8a04,color:#0f172a,text-align:left
+    class Prepare,Boot,Steps,Clean stage
+    class Session differs
+    style Work fill:none,stroke:#93c5fd,stroke-dasharray:5 5
 ```
+
+- **Directory**: `~/.machbox/runs/run-*/` has `vm/` (the snapshot), `share/` and `.lock`. The next run deletes any a crash left behind.
+- **Requirements** are checked before the snapshot, against the baseline's record, and again on the live guest.
+- **Timeouts**: 15 minutes for the agent, 5 for the login.
+- **Files** go in without extended attributes; outputs come back quarantined and not executable.
+- **Sleep**: the Mac stays awake while a VM runs, unless its lid is closed.
 
 ## Guest agent
 
@@ -153,7 +168,7 @@ Requests are plain HTTP/1.1:
 
 Cancelling a request kills the task in the guest. A stream that hits its timeout ends normally with the output collected so far. Host and guest share `AgentVersion`; a mismatch requires `machbox vm setup`.
 
-Machbox Setup installs it. The SwiftUI app on the guest disk compares its bundled `machbox-guest` with the installed one and, when they differ, asks for the user's password and runs its `install.sh` as root through `sudo`: it copies the agent and its launchd plist, restarts it, and turns on automatic login, which needs the password itself. The script runs once and exits, so no privileged interface stays in the baseline, where a sample running as the user could reach it. The password goes over stdin, one line for `sudo` and one for the script.
+In a macOS guest, Machbox Setup installs it ([Linux](#baselines) uses cloud-init). The SwiftUI app on the guest disk compares its bundled `machbox-guest` with the installed one and, when they differ, asks for the user's password and runs its `install.sh` as root through `sudo`: it copies the agent and its launchd plist, restarts it, and turns on automatic login, which needs the password itself. The script runs once and exits, so no privileged interface stays in the baseline, where a sample running as the user could reach it. The password goes over stdin, one line for `sudo` and one for the script.
 
 Everything else is the user's to set up; Machbox only checks it.
 
@@ -166,6 +181,7 @@ manifest_version: 1         # plugin contract version (plugin.ManifestVersion)
 name: demo
 version: 0.1.0
 requires:                   # how baselines are matched: see Baselines
+  # os: linux               # macos (default) | linux, which excludes macos and sip
   macos: ">=13.0"           # comma-separated constraints: >= <= == > <
   # sip: disabled           # disabled | enabled | omitted (any)
   # features: [rosetta, clt] # baseline features, see below; omitted (any)
@@ -331,29 +347,3 @@ The presets first drop any `Authorization`, `x-api-key`, `x-goog-api-key` or `ke
 - A plugin's `proxies` decide which host variables go where: check them in a plugin you did not write, and before passing `--allow-local-proxy`.
 
 machbox does not configure the guest's clients: point them at the `host` in the baseline ([Environment Setup](./environment-setup.md#ai-agents)) or with a step's `env`.
-
-
-## Packages
-
-The host and the guest system are separate. VMs are in `internal/platform/vz`, behind `platform.Machine`, which also keeps the Mac awake while one runs. What else only works on a Mac host sits next to its one user, in `_darwin.go` files: cloning files into the share (`internal/run`), quarantining outputs (`internal/job`). What is specific to macOS as a guest is in `internal/guest/macos`, behind `platform.GuestOS`, and in `guest-agent/macos`, which runs in the guest. `Baseline.Guest` picks the guest system by the record's `guest_os` (macOS when it has none). Jobs reach the guest system only through `Baseline.Check` before the boot and `run.Session` after it. `internal/run` uses `internal/baseline`, never the other way round. What only runs in the guest is in `guest-agent`; `internal/agent` holds the protocol and the host's client. `guest-agent/server` is the same for every guest system: what differs is passed to its `Server` by `guest-agent/<system>`. Only what depends on the kernel differs there (`system_darwin.go`, `system_linux.go`): how it watches a process exit, how many groups a process can have.
-
-| Package | Role |
-|---------|------|
-| `cmd` | CLI: `vm import/list/rename/duplicate/setup/remove`, `plugin install/list/update/remove`, `run`, `job prune` |
-| `internal/baseline` | baselines: records (`baseline.json`), lifecycle (import, setup, duplicate, remove), locks, snapshots |
-| `internal/run` | disposable runs: snapshot and share directories, boot, the session with the guest |
-| `internal/platform` | what machbox needs of a VM (`Machine`) and of a guest system (`GuestOS`), network and boot options |
-| `internal/platform/vz` | VMs on `Virtualization.framework`, their window, keeping the host awake |
-| `internal/guest/macos` | macOS as a guest: baseline bundle format, VirtualBuddy import, setup, boot configuration, the wait for the login |
-| `internal/guest/macos/flow` | flow control both ends of a macOS guest's vsock need |
-| `internal/gateway` | `--network gateway`: gvisor-tap-vsock stack, egress policy, DNS, pcap capture, proxies |
-| `internal/agent` | guest agent HTTP API: the protocol and the host's client |
-| `internal/plugin` | `plugin.yml` loading, validation, templates, requirements, workflow arguments |
-| `internal/plugin/store` | installed plugins: GitHub release download, verification, extraction |
-| `internal/job` | job directory and record, step execution in the guest, output collection |
-| `internal/assets` | `~/.machbox` layout, embedded guest DMG |
-| `internal/logger` | logrus setup for `--log-level`, `--log-json` |
-| `guest-agent` | `machbox-guest` daemon |
-| `guest-agent/server` | the API's guest side: tasks, files, terminal sessions |
-| `guest-agent/vsock` | AF_VSOCK listener of the agent, accepts the host only |
-| `guest-agent/macos` | its guest info, `check` and share mount for macOS guests; `app/` Machbox Setup and its `install.sh` |
