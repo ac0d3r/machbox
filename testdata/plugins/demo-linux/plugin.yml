@@ -1,0 +1,38 @@
+# Checks a real Linux guest; its tools are plain sh.
+#
+#   machbox run testdata/plugins/demo-linux check ./sample
+#   machbox run testdata/plugins/demo-linux network
+#   machbox run testdata/plugins/demo-linux attach-check ./sample
+manifest_version: 1
+name: demo-linux
+version: 0.1.0
+requires: { os: linux }
+
+workflows:
+  # What root and the session user can do with the share and the workdir.
+  check:
+    inputs:
+      sample: { type: file, required: true, description: any file }
+    steps:
+      - id: check
+        run: [tools/check, "${{ inputs.sample }}", "${{ output }}"]
+        output: check.txt
+        timeout: 1m
+
+  # What the guest reaches: the first URL only.
+  network:
+    network: gateway
+    egress: public
+    steps:
+      - id: probe
+        run: [tools/probe, "https://example.com/", "http://192.168.1.1/"]
+        timeout: 1m
+
+  # A terminal session as the guest's user.
+  attach-check:
+    inputs:
+      sample: { type: file, required: true, description: any file }
+    steps:
+      - id: session
+        attach: [tools/check, "${{ inputs.sample }}", "${{ output }}"]
+        output: session.txt

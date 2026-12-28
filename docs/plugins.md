@@ -54,6 +54,6 @@ machbox plugin remove user/machbox-plugin
 
 ## Writing a plugin
 
-See [Plugins and jobs](./architecture.md#plugins-and-jobs) for the manifest and how steps run, and `testdata/plugins/demo` for a working example. To be installable, a release needs a `.tar.gz` asset (`<repo>.tar.gz` if it has several) holding `plugin.yml` and the built tools, at its root or in a single top-level directory. [Plugins and jobs](./architecture.md#plugins-and-jobs) says how it is checked and installed.
+See [Plugins and jobs](./architecture.md#plugins-and-jobs) for the manifest and how steps run, and `testdata/plugins/demo` for a working example (`demo-linux` for Linux guests). To be installable, a release needs a `.tar.gz` asset (`<repo>.tar.gz` if it has several) holding `plugin.yml` and the built tools, at its root or in a single top-level directory. [Plugins and jobs](./architecture.md#plugins-and-jobs) says how it is checked and installed.
 
 [`plugin.schema.json`](./plugin.schema.json) describes the manifest for editors. Map it to `**/plugin.yml` (VS Code: `"yaml.schemas"` in settings) or start the file with `# yaml-language-server: $schema=<path to it>`; otherwise editors may apply SchemaStore's Bukkit `plugin.yml` schema and report a missing `main`.

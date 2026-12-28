@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ac0d3r/machbox/internal/agent"
+	"github.com/ac0d3r/machbox/internal/platform"
 )
 
 // SIPState is the System Integrity Protection state a plugin needs.
@@ -22,6 +23,9 @@ const (
 
 // Requires constrains the guest a plugin runs in.
 type Requires struct {
+	// OS is the guest system: platform.GuestMacOS, also when empty, or
+	// platform.GuestLinux.
+	OS string `yaml:"os"`
 	// MacOS is a comma-separated list of version constraints, e.g.
 	// ">=14.0" or ">=14, <16".
 	MacOS string   `yaml:"macos"`
@@ -31,6 +35,15 @@ type Requires struct {
 }
 
 func (r Requires) validate() error {
+	switch r.OS {
+	case "", platform.GuestMacOS:
+	case platform.GuestLinux:
+		if r.MacOS != "" || r.SIP != SIPAny {
+			return errors.New("macos and sip are for macOS guests, not os: linux")
+		}
+	default:
+		return fmt.Errorf("os: unknown guest system %q (%s, %s)", r.OS, platform.GuestMacOS, platform.GuestLinux)
+	}
 	if _, err := parseConstraints(r.MacOS); err != nil {
 		return fmt.Errorf("macos: %w", err)
 	}
@@ -47,10 +60,11 @@ func (r Requires) validate() error {
 	return nil
 }
 
-// merge returns r narrowed by o: both macOS constraints apply, o's SIP
-// state wins and the features add up.
+// merge returns r narrowed by o: both macOS constraints apply, o's system and
+// SIP state win and the features add up.
 func (r Requires) merge(o Requires) Requires {
 	m := r
+	m.OS = cmp.Or(o.OS, r.OS)
 	switch {
 	case m.MacOS == "":
 		m.MacOS = o.MacOS
@@ -90,7 +104,10 @@ func (r Requires) CheckOS(osVersion string) error {
 
 // Check verifies a guest against all requirements. Baseline records carry
 // all of them, so this works before boot; after boot it confirms them.
-func (r Requires) Check(osVersion string, features []string) error {
+func (r Requires) Check(system, osVersion string, features []string) error {
+	if want := cmp.Or(r.OS, platform.GuestMacOS); system != want {
+		return fmt.Errorf("guest system is %s; the workflow requires %s", system, want)
+	}
 	if err := r.CheckOS(osVersion); err != nil {
 		return err
 	}
@@ -116,6 +133,9 @@ func (r Requires) Check(osVersion string, features []string) error {
 // String describes the requirements, e.g. "macOS >=14.0, SIP disabled".
 func (r Requires) String() string {
 	var parts []string
+	if r.OS != "" {
+		parts = append(parts, "os "+r.OS)
+	}
 	if r.MacOS != "" {
 		parts = append(parts, "macOS "+r.MacOS)
 	}

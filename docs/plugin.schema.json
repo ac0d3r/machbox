@@ -76,10 +76,16 @@
       }
     },
     "requires": {
-      "description": "Guest requirements; checked against the baseline before boot and the live guest after. A workflow's add to the plugin's: both macos constraints apply, its sip wins, features add up.",
+      "description": "Guest requirements; checked against the baseline before boot and the live guest after. A workflow's add to the plugin's: both macos constraints apply, its os and sip win, features add up.",
       "type": "object",
       "additionalProperties": false,
+      "if": { "required": ["os"], "properties": { "os": { "const": "linux" } } },
+      "then": { "not": { "anyOf": [{ "required": ["macos"] }, { "required": ["sip"] }] } },
       "properties": {
+        "os": {
+          "description": "The guest system; macos if omitted. macos and sip below are not for linux.",
+          "enum": ["macos", "linux"]
+        },
         "macos": {
           "description": "Comma-separated version constraints, e.g. \">=14.0\" or \">=14, <16\".",
           "type": "string",

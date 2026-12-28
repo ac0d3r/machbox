@@ -6,8 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
+	vzhost "github.com/ac0d3r/machbox/internal/platform/vz"
+
 	vz "github.com/Code-Hex/vz/v4"
-	"golang.org/x/sys/unix"
 )
 
 // Fixed file names of a machbox baseline bundle.
@@ -92,8 +93,8 @@ func (b *Bundle) files() []struct{ src, dst string } {
 // baseline, or a run's copy of one, that shares nothing written to it with b.
 func (b *Bundle) Snapshot(dir string) error {
 	for _, f := range b.files() {
-		if err := unix.Clonefile(f.src, filepath.Join(dir, f.dst), 0); err != nil {
-			return fmt.Errorf("APFS clonefile %s → %s: %w", f.src, dir, err)
+		if err := vzhost.CloneFile(f.src, filepath.Join(dir, f.dst)); err != nil {
+			return err
 		}
 	}
 	data, err := json.MarshalIndent(bundleConfig{

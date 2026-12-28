@@ -15,7 +15,7 @@ import (
 func newVMCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vm",
-		Short: "Manage macOS VM baselines",
+		Short: "Manage VM baselines",
 	}
 	cmd.AddCommand(
 		newVMImportCommand(),
@@ -30,16 +30,19 @@ func newVMCommand() *cobra.Command {
 
 func newVMImportCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:          "import <path.vbvm> <name>",
-		Short:        "Import a VirtualBuddy VM as a ready baseline",
+		Use:   "import <path> <name>",
+		Short: "Import a VirtualBuddy VM or a Linux cloud image as a ready baseline",
+		Long: "Makes a baseline from a copy of <path>:\n\n" +
+			"  <vm>.vbvm         a VirtualBuddy VM (macOS): opens its window, to run Machbox Setup in\n" +
+			"  <image>.img, ...  a Linux cloud image for arm64, raw or qcow2: set up without a window",
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := interruptible(cmd)
 			defer stop()
 			rec, err := baseline.Import(ctx, baseline.ImportOptions{
-				VbvmPath: args[0],
-				Name:     args[1],
+				Path: args[0],
+				Name: args[1],
 			})
 			if err != nil {
 				return err
@@ -106,9 +109,9 @@ func newVMSetupCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "setup <uuid-or-name>",
 		Short: "Update the guest agent or change the tools of an imported baseline",
-		Long: "Boots the baseline with the current MachboxGuest disk attached. " +
-			"In the VM window, open MachboxGuest and run Machbox Setup, " +
-			"then close the window when checks pass.",
+		Long: "Boots the baseline with the current guest agent attached. " +
+			"macOS: in the VM window, open MachboxGuest and run Machbox Setup, " +
+			"then close the window when checks pass. Linux: updates the agent without a window.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

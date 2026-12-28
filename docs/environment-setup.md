@@ -2,6 +2,22 @@
 
 Only needs to be done once. After setup, the imported baseline can be reused for every run.
 
+This is about macOS guests, except for the next section.
+
+## Import a Linux Cloud Image
+
+Download a cloud image for **arm64** with cloud-init and systemd, raw or qcow2 (tested:
+[Ubuntu 26.04](https://cloud-images.ubuntu.com/releases/resolute/), the
+`server-cloudimg-arm64.img` file; not an installer ISO), and import it:
+
+```bash
+machbox vm import ubuntu-26.04-server-cloudimg-arm64.img ubuntu
+```
+
+It installs the guest agent by itself, without a window. `machbox vm setup ubuntu`
+updates the agent after a Machbox release. Workflows run in it if their plugin has
+`requires: {os: linux}`.
+
 ## Create a Base VM with VirtualBuddy
 
 1. Open [VirtualBuddy](https://github.com/insidegui/VirtualBuddy) and create a new macOS VM.

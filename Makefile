@@ -11,6 +11,7 @@ export CGO_LDFLAGS := -Wl,-no_warn_duplicate_libraries
 VOLUME_NAME   := MachboxGuest
 GUEST_SRC     := guest-agent/build/dmg
 GUEST_DMG     := guest-agent/guest.dmg
+LINUX_SEED    := guest-agent/build/linux-seed.iso
 
 # machbox assets
 EMBED_DIR     := internal/assets/data
@@ -32,10 +33,11 @@ build: prepare-assets
 prepare-assets: build-agent
 	@mkdir -p $(EMBED_DIR)
 	@mv "$(GUEST_DMG)" $(EMBED_DIR)/
+	@mv "$(LINUX_SEED)" $(EMBED_DIR)/
 
 build-agent:
 	rm -f $(GUEST_DMG)
-	$(MAKE) -C guest-agent package
+	$(MAKE) -C guest-agent
 	@if [ ! -f "$(GUEST_DMG)" ]; then \
 		hdiutil create \
 			-srcfolder "$(GUEST_SRC)" \

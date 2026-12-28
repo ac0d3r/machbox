@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/gateway"
+	"github.com/ac0d3r/machbox/internal/platform"
 )
 
 const malwareManifest = `
@@ -170,13 +171,13 @@ func TestRequires(t *testing.T) {
 		}
 	}
 	sipOff := []string{"sip-disabled"}
-	if err := r.Check("15.0", sipOff); err != nil {
+	if err := r.Check(platform.GuestMacOS, "15.0", sipOff); err != nil {
 		t.Error(err)
 	}
-	if r.Check("15.0", nil) == nil {
+	if r.Check(platform.GuestMacOS, "15.0", nil) == nil {
 		t.Error("SIP enabled accepted")
 	}
-	if (Requires{SIP: SIPEnabled}).Check("15.0", sipOff) == nil {
+	if (Requires{SIP: SIPEnabled}).Check(platform.GuestMacOS, "15.0", sipOff) == nil {
 		t.Error("SIP disabled accepted for sip: enabled")
 	}
 	if (Requires{MacOS: "==15"}).CheckOS("15.0.0") != nil {
@@ -185,14 +186,14 @@ func TestRequires(t *testing.T) {
 	if (Requires{MacOS: ">=14"}).CheckOS("") == nil {
 		t.Error("empty guest version accepted")
 	}
-	if (Requires{}).Check("", nil) != nil {
+	if (Requires{}).Check(platform.GuestMacOS, "", nil) != nil {
 		t.Error("empty requirements should accept anything")
 	}
 	tools := Requires{Features: []string{"rosetta", "clt"}}
-	if err := tools.Check("15.0", []string{"agent", "rosetta", "clt"}); err != nil {
+	if err := tools.Check(platform.GuestMacOS, "15.0", []string{"agent", "rosetta", "clt"}); err != nil {
 		t.Error(err)
 	}
-	if err := tools.Check("15.0", []string{"rosetta"}); err == nil || !strings.Contains(err.Error(), "lacks clt") {
+	if err := tools.Check(platform.GuestMacOS, "15.0", []string{"rosetta"}); err == nil || !strings.Contains(err.Error(), "lacks clt") {
 		t.Errorf("missing clt: err = %v", err)
 	}
 	if (Requires{Features: []string{"sshd"}}).validate() == nil {
@@ -537,5 +538,32 @@ func TestRequiredInputEmpty(t *testing.T) {
 	wf := &Workflow{Inputs: Inputs{{Name: "sample", Type: InputFile, Required: true}}}
 	if _, err := wf.ParseArgs([]string{""}); err == nil {
 		t.Error("an empty required input was accepted")
+	}
+}
+
+func TestRequiresOS(t *testing.T) {
+	linux := Requires{OS: platform.GuestLinux}
+	if err := linux.Check(platform.GuestLinux, "26.04", nil); err != nil {
+		t.Error(err)
+	}
+	if linux.Check(platform.GuestMacOS, "26.0", nil) == nil {
+		t.Error("macOS accepted for os: linux")
+	}
+	// Plugins are for macOS unless they say otherwise.
+	if (Requires{MacOS: ">=13"}).Check(platform.GuestLinux, "26.04", nil) == nil {
+		t.Error("Linux accepted for a macOS version")
+	}
+	if (Requires{}).Check(platform.GuestLinux, "26.04", nil) == nil {
+		t.Error("Linux accepted by default")
+	}
+	for _, r := range []string{"{os: plan9}", "{os: linux, sip: disabled}", "{os: linux, macos: '>=14'}"} {
+		for _, m := range []string{
+			"requires: " + r + "\nworkflows: {a: {steps: [{id: s, run: [x]}]}}\n",
+			"requires: {os: linux}\nworkflows: {a: {requires: " + strings.Replace(r, "os: linux, ", "", 1) + ", steps: [{id: s, run: [x]}]}}\n",
+		} {
+			if _, err := Parse([]byte("manifest_version: 1\nname: p\n" + m)); err == nil {
+				t.Errorf("accepted:\n%s", m)
+			}
+		}
 	}
 }

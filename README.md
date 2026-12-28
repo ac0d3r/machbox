@@ -1,6 +1,6 @@
 # Machbox
 
-**Machbox** — run plugin workflows in macOS sandboxes for automated analysis and research.
+**Machbox** — run plugin workflows in macOS and Linux sandboxes for automated analysis and research.
 
 ## System Requirements
 
@@ -43,9 +43,11 @@ machbox plugin install https://github.com/ac0d3r/machbox-malware
 machbox run ac0d3r/machbox-malware            # list its workflows
 ```
 
+For Linux guests, import an arm64 cloud image instead: `machbox vm import <image> ubuntu` ([more](./docs/environment-setup.md#import-a-linux-cloud-image)).
+
 ## Usage
 
-- [Environment Setup](./docs/environment-setup.md): prepare and import a VirtualBuddy VM baseline.
+- [Environment Setup](./docs/environment-setup.md): prepare and import a baseline: a VirtualBuddy VM or a Linux cloud image.
 - [Plugins](./docs/plugins.md): install, run, update and remove plugins.
 - [Architecture](./docs/architecture.md): how baselines, runs, the guest agent, plugins and the network work.
 

@@ -13,6 +13,12 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// The guest systems, as baseline records and plugins name them.
+const (
+	GuestMacOS = "macos"
+	GuestLinux = "linux"
+)
+
 // GuestOS is one system machbox runs as a guest. A baseline is a directory
 // whose files only its system knows.
 type GuestOS interface {

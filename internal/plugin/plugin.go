@@ -447,6 +447,9 @@ func (p *Plugin) validate() error {
 			return fmt.Errorf("workflow %s: requires: %w", name, err)
 		}
 		wf.Requires = p.Requires.merge(wf.Requires)
+		if err := wf.Requires.validate(); err != nil {
+			return fmt.Errorf("workflow %s: requires, with the plugin's: %w", name, err)
+		}
 		if err := wf.validate(); err != nil {
 			return fmt.Errorf("workflow %s: %w", name, err)
 		}

@@ -1,0 +1,7 @@
+#!/bin/sh
+# probe <url>...: the HTTP status of each, 000 when it cannot be reached.
+i=0 # DHCP may still be running
+until ip -4 route | grep -q ^default || [ $i -ge 20 ]; do i=$((i + 1)); sleep 1; done
+for u; do
+	echo "$u $(curl -s -o /dev/null -m 8 -w '%{http_code}' "$u")"
+done
