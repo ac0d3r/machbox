@@ -2,7 +2,8 @@
 
 machbox runs plugin workflows in disposable macOS and Linux guests on Apple's
 Virtualization.framework. `docs/architecture.md` describes how it works; read
-it before changing runs, the guest agent, the network or the plugin contract.
+it before changing runs, the guest agent or the network, and `docs/plugins.md`
+before changing the plugin contract.
 
 ## Build and test
 
@@ -56,7 +57,7 @@ it before changing runs, the guest agent, the network or the plugin contract.
   change (baselines then need `machbox vm setup`). Behaviour changes inside the
   agent that keep the API do not bump it, but still reach users only after
   setup.
-- The plugin contract has its own version. Keep the manifest docs and the
+- The plugin contract has its own version. Keep `docs/plugins.md` and the
   JSON schema in `docs/` in step with the parser; nothing checks them.
 
 ## Conventions
