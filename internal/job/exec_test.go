@@ -23,6 +23,7 @@ import (
 
 const testManifest = `
 manifest_version: 1
+requires: {os: macos}
 name: demo
 version: 0.1.0
 workflows:
@@ -259,6 +260,7 @@ func (g interruptedGuest) CopyTask(ctx context.Context, _ *agent.Task, _ io.Writ
 
 func TestInterruptedLastStepFailsJob(t *testing.T) {
 	p, err := plugin.Parse([]byte(`manifest_version: 1
+requires: {os: macos}
 name: demo
 workflows:
   w:

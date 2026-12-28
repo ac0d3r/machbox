@@ -11,7 +11,8 @@ manifest_version: 1
 name: demo
 version: 0.1.0
 requires:
-  macos: ">=13.0"
+  os: macos
+  version: ">=13.0"
 
 workflows:
   # Describe the sample, run it for a while, then combine both results.

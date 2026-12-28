@@ -90,7 +90,7 @@ func (j *Job) run(ctx context.Context, base *baseline.Baseline, opts Options) er
 		info := s.Info
 		j.Guest = &info
 		j.trySave()
-		if err := j.workflow.Requires.Check(base.System(), info.OSVersion, s.Features); err != nil {
+		if err := j.workflow.Requires.Check(base.System(), info.OSVersion, info.BuildVersion, s.Features); err != nil {
 			return fmt.Errorf("guest does not meet the workflow's requirements: %w", err)
 		}
 		user, err := s.WaitLogin(ctx)
@@ -147,7 +147,7 @@ func pickBaseline(identifier string, req plugin.Requires) (*baseline.Baseline, e
 		if err != nil {
 			return nil, err
 		}
-		if err := req.Check(b.System(), b.OSVersion, b.Features); err != nil {
+		if err := req.Check(b.System(), b.OSVersion, b.OSBuild, b.Features); err != nil {
 			return nil, fmt.Errorf("baseline %s: %w", b.Name, err)
 		}
 		return b, nil
@@ -162,7 +162,7 @@ func pickBaseline(identifier string, req plugin.Requires) (*baseline.Baseline, e
 	}
 	var ok []*baseline.Baseline
 	for i := range all {
-		if req.Check(all[i].System(), all[i].OSVersion, all[i].Features) == nil {
+		if req.Check(all[i].System(), all[i].OSVersion, all[i].OSBuild, all[i].Features) == nil {
 			ok = append(ok, &all[i])
 		}
 	}

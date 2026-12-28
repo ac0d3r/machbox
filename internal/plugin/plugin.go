@@ -429,9 +429,6 @@ func (p *Plugin) validate() error {
 	if !identRe.MatchString(p.Name) {
 		return fmt.Errorf("name %q must match %s", p.Name, identRe)
 	}
-	if err := p.Requires.validate(); err != nil {
-		return fmt.Errorf("requires: %w", err)
-	}
 	if len(p.Workflows) == 0 {
 		return errors.New("no workflows")
 	}
@@ -443,12 +440,9 @@ func (p *Plugin) validate() error {
 			return fmt.Errorf("workflow %s is empty", name)
 		}
 		wf.Name = name
-		if err := wf.Requires.validate(); err != nil {
-			return fmt.Errorf("workflow %s: requires: %w", name, err)
-		}
 		wf.Requires = p.Requires.merge(wf.Requires)
 		if err := wf.Requires.validate(); err != nil {
-			return fmt.Errorf("workflow %s: requires, with the plugin's: %w", name, err)
+			return fmt.Errorf("workflow %s: requires: %w", name, err)
 		}
 		if err := wf.validate(); err != nil {
 			return fmt.Errorf("workflow %s: %w", name, err)

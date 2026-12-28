@@ -16,7 +16,8 @@ manifest_version: 1
 name: malware
 version: 0.1.0
 requires:
-  macos: ">=14.0"
+  os: macos
+  version: ">=14.0"
   sip: disabled
 workflows:
   analyze:
@@ -84,7 +85,7 @@ func TestParseManifest(t *testing.T) {
 }
 
 func TestParseManifestErrors(t *testing.T) {
-	base := "manifest_version: 1\nname: p\nworkflows:\n  w:\n"
+	base := "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n"
 	tests := map[string]string{
 		"version":             "manifest_version: 2\nname: p\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
 		"unknown field":       base + "    steps: [{id: a, run: [x], bogus: 1}]",
@@ -109,12 +110,12 @@ func TestParseManifestErrors(t *testing.T) {
 		"bool required":       base + "    inputs: {f: {type: boolean, required: true}}\n    steps: [{id: a, run: [x]}]",
 		"file values":         base + "    inputs: {f: {type: file, values: [a]}}\n    steps: [{id: a, run: [x]}]",
 		"value default":       base + "    inputs: {f: {values: [a, b], default: c}}\n    steps: [{id: a, run: [x]}]",
-		"bad constraint":      "manifest_version: 1\nname: p\nrequires: {macos: '14'}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
+		"bad constraint":      "manifest_version: 1\nname: p\nrequires: {os: macos, version: '14'}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
 		"bad env name":        base + "    env: {1BAD: x}\n    steps: [{id: a, run: [x]}]",
 		"bad env tmpl":        base + "    steps: [{id: a, run: [x], env: {A: '${{ inputs.nope }}'}}]",
 		"dot output":          base + "    steps: [{id: a, run: [x], output: ./.}]",
-		"bad sip":             "manifest_version: 1\nname: p\nrequires: {sip: off}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
-		"bad feature":         "manifest_version: 1\nname: p\nrequires: {features: [xcode]}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
+		"bad sip":             "manifest_version: 1\nname: p\nrequires: {os: macos, sip: off}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
+		"bad feature":         "manifest_version: 1\nname: p\nrequires: {os: macos, features: [xcode]}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
 	}
 	for name, manifest := range tests {
 		if _, err := Parse([]byte(manifest)); err == nil {
@@ -164,39 +165,39 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestRequires(t *testing.T) {
-	r := Requires{MacOS: ">=14.0, <16", SIP: SIPDisabled}
+	r := Requires{OS: platform.GuestMacOS, Version: ">=14.0, <16", SIP: SIPDisabled}
 	for v, ok := range map[string]bool{"14.0": true, "14": true, "15.6.1": true, "13.7": false, "16.0": false, "26.1": false} {
-		if err := r.CheckOS(v); (err == nil) != ok {
-			t.Errorf("CheckOS(%s) = %v, want ok=%v", v, err, ok)
+		if err := checkVersion("macOS", v, r.Version); (err == nil) != ok {
+			t.Errorf("checkVersion(%s) = %v, want ok=%v", v, err, ok)
 		}
 	}
 	sipOff := []string{"sip-disabled"}
-	if err := r.Check(platform.GuestMacOS, "15.0", sipOff); err != nil {
+	if err := r.Check(platform.GuestMacOS, "15.0", "24A335", sipOff); err != nil {
 		t.Error(err)
 	}
-	if r.Check(platform.GuestMacOS, "15.0", nil) == nil {
+	if r.Check(platform.GuestMacOS, "15.0", "24A335", nil) == nil {
 		t.Error("SIP enabled accepted")
 	}
-	if (Requires{SIP: SIPEnabled}).Check(platform.GuestMacOS, "15.0", sipOff) == nil {
+	if (Requires{OS: platform.GuestMacOS, SIP: SIPEnabled}).Check(platform.GuestMacOS, "15.0", "24A335", sipOff) == nil {
 		t.Error("SIP disabled accepted for sip: enabled")
 	}
-	if (Requires{MacOS: "==15"}).CheckOS("15.0.0") != nil {
+	if checkVersion("macOS", "15.0.0", "==15") != nil {
 		t.Error("==15 should match 15.0.0")
 	}
-	if (Requires{MacOS: ">=14"}).CheckOS("") == nil {
+	if checkVersion("macOS", "", ">=14") == nil {
 		t.Error("empty guest version accepted")
 	}
-	if (Requires{}).Check(platform.GuestMacOS, "", nil) != nil {
+	if (Requires{OS: platform.GuestMacOS}).Check(platform.GuestMacOS, "", "", nil) != nil {
 		t.Error("empty requirements should accept anything")
 	}
-	tools := Requires{Features: []string{"rosetta", "clt"}}
-	if err := tools.Check(platform.GuestMacOS, "15.0", []string{"agent", "rosetta", "clt"}); err != nil {
+	tools := Requires{OS: platform.GuestMacOS, Features: []string{"rosetta", "clt"}}
+	if err := tools.Check(platform.GuestMacOS, "15.0", "24A335", []string{"agent", "rosetta", "clt"}); err != nil {
 		t.Error(err)
 	}
-	if err := tools.Check(platform.GuestMacOS, "15.0", []string{"rosetta"}); err == nil || !strings.Contains(err.Error(), "lacks clt") {
+	if err := tools.Check(platform.GuestMacOS, "15.0", "24A335", []string{"rosetta"}); err == nil || !strings.Contains(err.Error(), "lacks clt") {
 		t.Errorf("missing clt: err = %v", err)
 	}
-	if (Requires{Features: []string{"sshd"}}).validate() == nil {
+	if (Requires{OS: platform.GuestMacOS, Features: []string{"sshd"}}).validate() == nil {
 		t.Error("unknown feature accepted")
 	}
 }
@@ -205,20 +206,20 @@ func TestWorkflowRequires(t *testing.T) {
 	p, err := Parse([]byte(`
 manifest_version: 1
 name: p
-requires: {macos: ">=14", features: [clt]}
+requires: {os: macos, version: ">=14", features: [clt]}
 workflows:
   a:
     steps: [{id: s, run: [x]}]
   b:
-    requires: {macos: "<16", sip: disabled, features: [rosetta, clt]}
+    requires: {version: "<16", sip: disabled, features: [rosetta, clt]}
     steps: [{id: s, run: [x]}]
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]Requires{
-		"a": {MacOS: ">=14", Features: []string{"clt"}},
-		"b": {MacOS: ">=14, <16", SIP: SIPDisabled, Features: []string{"clt", "rosetta"}},
+		"a": {OS: platform.GuestMacOS, Version: ">=14", Features: []string{"clt"}},
+		"b": {OS: platform.GuestMacOS, Version: ">=14, <16", SIP: SIPDisabled, Features: []string{"clt", "rosetta"}},
 	}
 	for name, w := range want {
 		if got := p.Workflows[name].Requires; !reflect.DeepEqual(got, w) {
@@ -233,6 +234,7 @@ workflows:
 func TestStepEnviron(t *testing.T) {
 	p, err := Parse([]byte(`
 manifest_version: 1
+requires: {os: macos}
 name: p
 workflows:
   w:
@@ -266,6 +268,7 @@ workflows:
 func TestInputTypes(t *testing.T) {
 	p, err := Parse([]byte(`
 manifest_version: 1
+requires: {os: macos}
 name: p
 workflows:
   w:
@@ -314,7 +317,7 @@ workflows:
 
 func TestWorkflowNetwork(t *testing.T) {
 	manifest := func(network string) string {
-		return "manifest_version: 1\nname: p\nworkflows:\n  w:\n" + network + "    steps: [{id: a, run: [x]}]\n"
+		return "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n" + network + "    steps: [{id: a, run: [x]}]\n"
 	}
 	for in, want := range map[string]struct {
 		network string
@@ -350,7 +353,7 @@ func TestWorkflowNetwork(t *testing.T) {
 
 func TestWorkflowProxies(t *testing.T) {
 	manifest := func(network string, proxies ...string) string {
-		return "manifest_version: 1\nname: p\nworkflows:\n  w:\n    network: " + network +
+		return "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    network: " + network +
 			"\n    proxies: [" + strings.Join(proxies, ", ") + "]\n    steps: [{id: a, run: [x]}]\n"
 	}
 	p, err := Parse([]byte(manifest("gateway",
@@ -409,7 +412,7 @@ func TestWorkflowProxies(t *testing.T) {
 		"prefix crlf":    manifest("gateway", px("machbox.internal", https+", auth: {header: X-Key, prefix: \"a\\r\\nB: \", env: K}")),
 		"bad query":      manifest("gateway", px("machbox.internal", https+", auth: {query: 'a&b', env: K}")),
 		"unknown field":  manifest("gateway", px("machbox.internal", https+", key: K")),
-		"ai_proxy": "manifest_version: 1\nname: p\nworkflows:\n  w:\n    network: gateway\n" +
+		"ai_proxy": "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    network: gateway\n" +
 			"    ai_proxy: {upstream: 'https://api.openai.com'}\n    steps: [{id: a, run: [x]}]\n",
 	} {
 		_, err := Parse([]byte(m))
@@ -457,7 +460,7 @@ func TestProxyGateway(t *testing.T) {
 
 func TestStepAttach(t *testing.T) {
 	manifest := func(step string) string {
-		return "manifest_version: 1\nname: p\nworkflows:\n  w:\n    steps:\n      - " + step + "\n"
+		return "manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    steps:\n      - " + step + "\n"
 	}
 	for in, want := range map[string]Attach{
 		"{id: a, run: [x]}":                                           {},
@@ -510,7 +513,7 @@ func TestStepAttach(t *testing.T) {
 
 // A workflow needs steps.
 func TestWorkflowNeedsSteps(t *testing.T) {
-	if _, err := Parse([]byte("manifest_version: 1\nname: p\nworkflows:\n  w:\n    steps: []\n")); err == nil {
+	if _, err := Parse([]byte("manifest_version: 1\nrequires: {os: macos}\nname: p\nworkflows:\n  w:\n    steps: []\n")); err == nil {
 		t.Error("a workflow without steps accepted")
 	}
 }
@@ -543,20 +546,19 @@ func TestRequiredInputEmpty(t *testing.T) {
 
 func TestRequiresOS(t *testing.T) {
 	linux := Requires{OS: platform.GuestLinux}
-	if err := linux.Check(platform.GuestLinux, "26.04", nil); err != nil {
+	if err := linux.Check(platform.GuestLinux, "26.04", "7.0.0-14-generic", nil); err != nil {
 		t.Error(err)
 	}
-	if linux.Check(platform.GuestMacOS, "26.0", nil) == nil {
+	if linux.Check(platform.GuestMacOS, "26.0", "", nil) == nil {
 		t.Error("macOS accepted for os: linux")
 	}
-	// Plugins are for macOS unless they say otherwise.
-	if (Requires{MacOS: ">=13"}).Check(platform.GuestLinux, "26.04", nil) == nil {
+	if (Requires{OS: platform.GuestMacOS, Version: ">=13"}).Check(platform.GuestLinux, "26.04", "7.0.0-14-generic", nil) == nil {
 		t.Error("Linux accepted for a macOS version")
 	}
-	if (Requires{}).Check(platform.GuestLinux, "26.04", nil) == nil {
-		t.Error("Linux accepted by default")
+	if _, err := Parse([]byte("manifest_version: 1\nname: p\nworkflows: {a: {steps: [{id: s, run: [x]}]}}\n")); err == nil || !strings.Contains(err.Error(), "os is required") {
+		t.Errorf("without os: err = %v", err)
 	}
-	for _, r := range []string{"{os: plan9}", "{os: linux, sip: disabled}", "{os: linux, macos: '>=14'}"} {
+	for _, r := range []string{"{os: plan9}", "{os: linux, sip: disabled}", "{os: linux, version: '>=14'}", "{os: linux, kernel: '6'}"} {
 		for _, m := range []string{
 			"requires: " + r + "\nworkflows: {a: {steps: [{id: s, run: [x]}]}}\n",
 			"requires: {os: linux}\nworkflows: {a: {requires: " + strings.Replace(r, "os: linux, ", "", 1) + ", steps: [{id: s, run: [x]}]}}\n",
@@ -565,5 +567,36 @@ func TestRequiresOS(t *testing.T) {
 				t.Errorf("accepted:\n%s", m)
 			}
 		}
+	}
+}
+
+func TestRequiresKernel(t *testing.T) {
+	p, err := Parse([]byte(`
+manifest_version: 1
+name: p
+requires: {os: linux, kernel: ">=6.8"}
+workflows:
+  a:
+    requires: {kernel: "<7"}
+    steps: [{id: s, run: [x]}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := p.Workflows["a"].Requires
+	for release, ok := range map[string]bool{
+		"6.8.0-31-generic": true, "6.17": true, "6.12.0+deb13-arm64": true,
+		"6.1.0-9-arm64": false, "7.0.0-14-generic": false, "": false, "generic": false,
+	} {
+		if err := r.Check(platform.GuestLinux, "26.04", release, nil); (err == nil) != ok {
+			t.Errorf("Check(kernel %q) = %v, want ok=%v", release, err, ok)
+		}
+	}
+	// The system may also be named by the workflow alone.
+	if _, err := Parse([]byte("manifest_version: 1\nname: p\nrequires: {kernel: '>=6'}\nworkflows: {a: {requires: {os: linux}, steps: [{id: s, run: [x]}]}}\n")); err != nil {
+		t.Error(err)
+	}
+	if (Requires{OS: platform.GuestMacOS, Kernel: ">=6"}).validate() == nil {
+		t.Error("kernel accepted for macOS")
 	}
 }

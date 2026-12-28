@@ -21,31 +21,40 @@ const (
 	SIPEnabled  SIPState = "enabled"
 )
 
-// Requires constrains the guest a plugin runs in.
+// Requires constrains the guest a plugin runs in. Version and Kernel are
+// comma-separated lists of version constraints, e.g. ">=14.0" or ">=14, <16".
 type Requires struct {
-	// OS is the guest system: platform.GuestMacOS, also when empty, or
-	// platform.GuestLinux.
+	// OS is the guest system: platform.GuestMacOS or platform.GuestLinux.
 	OS string `yaml:"os"`
-	// MacOS is a comma-separated list of version constraints, e.g.
-	// ">=14.0" or ">=14, <16".
-	MacOS string   `yaml:"macos"`
-	SIP   SIPState `yaml:"sip"`
+	// Version constrains the macOS version.
+	Version string `yaml:"version"`
+	// Kernel constrains the Linux kernel's version.
+	Kernel string   `yaml:"kernel"`
+	SIP    SIPState `yaml:"sip"`
 	// Features the baseline must have (agent.Features), e.g. [rosetta, clt].
 	Features []string `yaml:"features"`
 }
 
 func (r Requires) validate() error {
 	switch r.OS {
-	case "", platform.GuestMacOS:
+	case "":
+		return fmt.Errorf("os is required (%s, %s)", platform.GuestMacOS, platform.GuestLinux)
+	case platform.GuestMacOS:
+		if r.Kernel != "" {
+			return errors.New("kernel is only for os: linux")
+		}
 	case platform.GuestLinux:
-		if r.MacOS != "" || r.SIP != SIPAny {
-			return errors.New("macos and sip are for macOS guests, not os: linux")
+		if r.Version != "" || r.SIP != SIPAny {
+			return errors.New("version and sip are only for os: macos")
 		}
 	default:
 		return fmt.Errorf("os: unknown guest system %q (%s, %s)", r.OS, platform.GuestMacOS, platform.GuestLinux)
 	}
-	if _, err := parseConstraints(r.MacOS); err != nil {
-		return fmt.Errorf("macos: %w", err)
+	if _, err := parseConstraints(r.Version); err != nil {
+		return fmt.Errorf("version: %w", err)
+	}
+	if _, err := parseConstraints(r.Kernel); err != nil {
+		return fmt.Errorf("kernel: %w", err)
 	}
 	switch r.SIP {
 	case SIPAny, SIPDisabled, SIPEnabled:
@@ -60,17 +69,20 @@ func (r Requires) validate() error {
 	return nil
 }
 
-// merge returns r narrowed by o: both macOS constraints apply, o's system and
-// SIP state win and the features add up.
+func joinConstraints(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + ", " + b
+}
+
+// merge returns r narrowed by o: the version constraints of both apply, o's
+// system and SIP state win and the features add up.
 func (r Requires) merge(o Requires) Requires {
 	m := r
 	m.OS = cmp.Or(o.OS, r.OS)
-	switch {
-	case m.MacOS == "":
-		m.MacOS = o.MacOS
-	case o.MacOS != "":
-		m.MacOS += ", " + o.MacOS
-	}
+	m.Version = joinConstraints(r.Version, o.Version)
+	m.Kernel = joinConstraints(r.Kernel, o.Kernel)
 	if o.SIP != SIPAny {
 		m.SIP = o.SIP
 	}
@@ -83,32 +95,45 @@ func (r Requires) merge(o Requires) Requires {
 	return m
 }
 
-// CheckOS reports whether a guest running osVersion satisfies the macOS
-// constraint.
-func (r Requires) CheckOS(osVersion string) error {
-	cs, err := parseConstraints(r.MacOS)
+// checkVersion reports whether version, of the guest's what, satisfies the
+// constraints.
+func checkVersion(what, version, constraints string) error {
+	cs, err := parseConstraints(constraints)
 	if err != nil {
 		return err
 	}
 	for _, c := range cs {
-		ok, err := c.match(osVersion)
+		ok, err := c.match(version)
 		if err != nil {
-			return fmt.Errorf("guest macOS version: %w", err)
+			return fmt.Errorf("guest %s version: %w", what, err)
 		}
 		if !ok {
-			return fmt.Errorf("guest macOS %s does not satisfy %s", osVersion, r.MacOS)
+			return fmt.Errorf("guest %s %s does not satisfy %s", what, version, constraints)
 		}
 	}
 	return nil
 }
 
-// Check verifies a guest against all requirements. Baseline records carry
-// all of them, so this works before boot; after boot it confirms them.
-func (r Requires) Check(system, osVersion string, features []string) error {
-	if want := cmp.Or(r.OS, platform.GuestMacOS); system != want {
-		return fmt.Errorf("guest system is %s; the workflow requires %s", system, want)
+// kernelVersion is the dotted version a kernel release starts with: 6.17.0
+// for 6.17.0-5-generic.
+func kernelVersion(release string) string {
+	if i := strings.IndexFunc(release, func(c rune) bool { return c != '.' && (c < '0' || c > '9') }); i >= 0 {
+		release = release[:i]
 	}
-	if err := r.CheckOS(osVersion); err != nil {
+	return strings.TrimRight(release, ".")
+}
+
+// Check verifies a guest against all requirements; osBuild is the kernel
+// release in a Linux guest. Baseline records carry all of them, so this works
+// before boot; after boot it confirms them.
+func (r Requires) Check(system, osVersion, osBuild string, features []string) error {
+	if system != r.OS {
+		return fmt.Errorf("guest system is %s; the workflow requires %s", system, r.OS)
+	}
+	if err := checkVersion("macOS", osVersion, r.Version); err != nil {
+		return err
+	}
+	if err := checkVersion("kernel", kernelVersion(osBuild), r.Kernel); err != nil {
 		return err
 	}
 	sipDisabled := slices.Contains(features, agent.FeatureSIPDisabled)
@@ -136,8 +161,11 @@ func (r Requires) String() string {
 	if r.OS != "" {
 		parts = append(parts, "os "+r.OS)
 	}
-	if r.MacOS != "" {
-		parts = append(parts, "macOS "+r.MacOS)
+	if r.Version != "" {
+		parts = append(parts, "macOS "+r.Version)
+	}
+	if r.Kernel != "" {
+		parts = append(parts, "kernel "+r.Kernel)
 	}
 	if r.SIP != SIPAny {
 		parts = append(parts, "SIP "+string(r.SIP))

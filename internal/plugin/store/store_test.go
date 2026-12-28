@@ -18,6 +18,7 @@ import (
 )
 
 const manifest = `manifest_version: 1
+requires: {os: macos}
 name: demo
 version: %s
 workflows:
