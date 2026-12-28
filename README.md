@@ -43,7 +43,7 @@ machbox plugin install https://github.com/ac0d3r/machbox-malware
 machbox run ac0d3r/machbox-malware            # list its workflows
 ```
 
-For Linux guests, import an arm64 cloud image instead: `machbox vm import <image> ubuntu` ([more](./docs/environment-setup.md#import-a-linux-cloud-image)).
+For Linux guests, import an arm64 cloud image instead: `machbox vm import <image> ubuntu` ([more](./docs/environment-setup.md#linux)).
 
 ## Usage
 

@@ -93,7 +93,7 @@ func Import(ctx context.Context, opts ImportOptions) (b *Baseline, err error) {
 	// but setup expects its caller to hold the lock.
 	defer lock.Close()
 
-	res, err := guest.Setup(ctx, dir)
+	res, err := guest.Setup(ctx, dir, platform.SetupImport)
 	if err != nil {
 		return nil, fmt.Errorf("import %s failed: %w", id, err)
 	}
@@ -188,7 +188,7 @@ func applySetup(b *Baseline, res *platform.SetupResult) {
 // Reconfigure sets an imported baseline up again, with the current guest
 // agent, then refreshes guest metadata in its record. The on-disk baseline is
 // kept on failure.
-func Reconfigure(ctx context.Context, identifier string) (*Baseline, error) {
+func Reconfigure(ctx context.Context, identifier string, mode platform.SetupMode) (*Baseline, error) {
 	b, err := Resolve(identifier)
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func Reconfigure(ctx context.Context, identifier string) (*Baseline, error) {
 	defer lock.Close()
 
 	logrus.Infof("configuring baseline %s (%s)", b.Name, b.UUID)
-	res, err := guest.Setup(ctx, dir)
+	res, err := guest.Setup(ctx, dir, mode)
 	if err != nil {
 		return nil, fmt.Errorf("setup of %s failed: %w", b.UUID, err)
 	}

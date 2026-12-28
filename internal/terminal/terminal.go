@@ -1,4 +1,5 @@
-package job
+// Package terminal gives this process's terminal to a session in the guest.
+package terminal
 
 import (
 	"context"
@@ -18,40 +19,47 @@ import (
 	"golang.org/x/term"
 )
 
-// ttyGuest is the guest a terminal session needs.
-type ttyGuest interface {
-	Guest
+// Guest opens terminals: agent.Client.
+type Guest interface {
 	ExecTTY(ctx context.Context, req *agent.TTYRequest) (io.ReadWriteCloser, error)
 }
 
-// errDisconnected ends a session the person left with ~.
-var errDisconnected = errors.New("disconnected")
-
-const (
-	// ttyOpenTimeout bounds starting the guest's side of a session.
-	ttyOpenTimeout = time.Minute
-	// ttyInputQueue is how many keyboard reads wait to be sent to the guest.
-	// More is dropped: reading the keyboard, and so ~., must never wait on
-	// a guest that stops reading.
-	ttyInputQueue = 64
+var (
+	ErrDisconnected = errors.New("disconnected") // the person typed ~.
+	ErrLost         = errors.New("terminal session lost")
 )
 
-// runTTY runs argv on a terminal in the guest, as user in workDir, with
-// this process's terminal (in) in raw mode until it ends. It returns the
-// command's exit status; errDisconnected after ~., or another error when
-// the guest went away or ctx was cancelled.
-func runTTY(ctx context.Context, g ttyGuest, in *os.File, out io.Writer, user, workDir string, argv, env []string) (int, error) {
+const (
+	// openTimeout bounds starting the guest's side of a session.
+	openTimeout = time.Minute
+	// inputQueue is how many keyboard reads wait to be sent to the guest.
+	// More is dropped: reading the keyboard, and so ~., must never wait on
+	// a guest that stops reading.
+	inputQueue = 64
+)
+
+// Interactive reports whether stdin and stdout are both a terminal.
+func Interactive() bool {
+	return isTerminal(os.Stdin) && isTerminal(os.Stdout)
+}
+
+func isTerminal(f *os.File) bool {
+	return term.IsTerminal(int(f.Fd())) // #nosec G115 -- a file descriptor
+}
+
+// Run runs req in the guest on this process's terminal (in), whose size and
+// environment it adds, and returns the command's exit status. The error is
+// ErrLost if the guest went away.
+func Run(ctx context.Context, g Guest, in *os.File, out io.Writer, req agent.TTYRequest) (int, error) {
 	fd := int(in.Fd()) // #nosec G115 -- a file descriptor
 	cols, rows, err := term.GetSize(fd)
 	if err != nil {
 		return 0, fmt.Errorf("terminal size: %w", err)
 	}
-	openCtx, cancel := context.WithTimeout(ctx, ttyOpenTimeout)
-	stream, err := g.ExecTTY(openCtx, &agent.TTYRequest{
-		User: user, Command: argv[0], Args: argv[1:], WorkDir: workDir,
-		Env:  append(terminalEnv(), env...),
-		Rows: clampSize(rows), Cols: clampSize(cols),
-	})
+	req.Rows, req.Cols = clampSize(rows), clampSize(cols)
+	req.Env = append(terminalEnv(), req.Env...)
+	openCtx, cancel := context.WithTimeout(ctx, openTimeout)
+	stream, err := g.ExecTTY(openCtx, &req)
 	cancel()
 	if err != nil {
 		return 0, err
@@ -97,7 +105,7 @@ func runTTY(ctx context.Context, g ttyGuest, in *os.File, out io.Writer, user, w
 
 	// Keyboard to guest, until ~. or the stream closes. Sending waits on the
 	// guest, so it has its own goroutine.
-	input := make(chan []byte, ttyInputQueue)
+	input := make(chan []byte, inputQueue)
 	go func() {
 		for p := range input {
 			if send(agent.FrameData, p) != nil {
@@ -157,13 +165,13 @@ func runTTY(ctx context.Context, g ttyGuest, in *os.File, out io.Writer, user, w
 		if err != nil {
 			select {
 			case <-disconnect:
-				return 0, errDisconnected
+				return 0, ErrDisconnected
 			default:
 			}
 			if ctx.Err() != nil {
 				return 0, ctx.Err()
 			}
-			return 0, fmt.Errorf("terminal session: %w", err)
+			return 0, fmt.Errorf("%w: %w", ErrLost, err)
 		}
 		switch typ {
 		case agent.FrameData:

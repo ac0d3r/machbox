@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ac0d3r/machbox/internal/baseline"
+	"github.com/ac0d3r/machbox/internal/platform"
 
 	"github.com/spf13/cobra"
 )
@@ -106,24 +107,33 @@ func newVMDuplicateCommand() *cobra.Command {
 }
 
 func newVMSetupCommand() *cobra.Command {
-	return &cobra.Command{
+	var agentOnly bool
+	cmd := &cobra.Command{
 		Use:   "setup <uuid-or-name>",
 		Short: "Update the guest agent or change the tools of an imported baseline",
 		Long: "Boots the baseline with the current guest agent attached. " +
 			"macOS: in the VM window, open MachboxGuest and run Machbox Setup, " +
-			"then close the window when checks pass. Linux: updates the agent without a window.",
+			"then close the window when checks pass. " +
+			"Linux: updates the agent, then opens a terminal in the guest, with network access, " +
+			"to install tools; exit it to finish.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := interruptible(cmd)
 			defer stop()
-			rec, err := baseline.Reconfigure(ctx, args[0])
+			mode := platform.SetupTools
+			if agentOnly {
+				mode = platform.SetupAgent
+			}
+			rec, err := baseline.Reconfigure(ctx, args[0], mode)
 			if err != nil {
 				return err
 			}
 			return printBaselines(cmd.OutOrStdout(), *rec)
 		},
 	}
+	cmd.Flags().BoolVar(&agentOnly, "agent-only", false, "Linux: update the agent without opening a terminal")
+	return cmd
 }
 
 func newVMRemoveCommand() *cobra.Command {

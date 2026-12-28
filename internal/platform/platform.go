@@ -31,7 +31,7 @@ type GuestOS interface {
 	Snapshot(baseline, dir string) error
 	// Setup boots the baseline dir itself, for the guest agent to be
 	// installed or updated, and returns what is then in place.
-	Setup(ctx context.Context, dir string) (*SetupResult, error)
+	Setup(ctx context.Context, dir string, mode SetupMode) (*SetupResult, error)
 	// NewMachine returns a VM that boots the baseline or snapshot dir.
 	NewMachine(dir string, opts VMOptions) (Machine, error)
 
@@ -62,6 +62,15 @@ type Machine interface {
 	// AlreadyShutdown is closed once the VM has stopped, for any reason.
 	AlreadyShutdown() <-chan struct{}
 }
+
+// SetupMode is what Setup is for.
+type SetupMode int
+
+const (
+	SetupImport SetupMode = iota // a new baseline
+	SetupTools                   // update the agent, and the user installs tools
+	SetupAgent                   // only update the agent
+)
 
 // SetupResult is what a finished setup records about the baseline.
 type SetupResult struct {

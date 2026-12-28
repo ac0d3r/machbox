@@ -1,4 +1,4 @@
-package job
+package terminal
 
 import (
 	"context"
@@ -63,7 +63,6 @@ func (s *stuckStream) Close() error {
 }
 
 type stuckGuest struct {
-	Guest
 	stream *stuckStream
 }
 
@@ -71,7 +70,7 @@ func (g stuckGuest) ExecTTY(context.Context, *agent.TTYRequest) (io.ReadWriteClo
 	return g.stream, nil
 }
 
-// keyboard is a terminal for runTTY to read (tty) and the test to type on
+// keyboard is a terminal for Run to read (tty) and the test to type on
 // (ptmx); what the terminal echoes is discarded.
 func keyboard(t *testing.T) (ptmx, tty *os.File) {
 	t.Helper()
@@ -94,7 +93,7 @@ func TestDisconnectWhileGuestIsStuck(t *testing.T) {
 	g := stuckGuest{stream: &stuckStream{closed: make(chan struct{}), linger: 10 * time.Second}}
 	done := make(chan error, 1)
 	go func() {
-		_, err := runTTY(context.Background(), g, tty, io.Discard, "u", "/w", []string{"/bin/sh"}, nil)
+		_, err := Run(context.Background(), g, tty, io.Discard, agent.TTYRequest{User: "u", Command: "/bin/sh"})
 		done <- err
 	}()
 	go func() { // typing: keys pile up behind the first blocked send
@@ -108,8 +107,8 @@ func TestDisconnectWhileGuestIsStuck(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		if !errors.Is(err, errDisconnected) {
-			t.Errorf("runTTY = %v, want errDisconnected", err)
+		if !errors.Is(err, ErrDisconnected) {
+			t.Errorf("Run = %v, want ErrDisconnected", err)
 		}
 	case <-time.After(5 * time.Second):
 		_ = g.stream.Close()
@@ -118,7 +117,7 @@ func TestDisconnectWhileGuestIsStuck(t *testing.T) {
 }
 
 // When the session ends nothing keeps reading the terminal: the next key
-// is left for what reads it after machbox, and runTTY's goroutines end.
+// is left for what reads it after machbox, and Run's goroutines end.
 func TestSessionEndLeavesTheTerminal(t *testing.T) {
 	ptmx, tty := keyboard(t)
 	before := runtime.NumGoroutine()
@@ -126,8 +125,8 @@ func TestSessionEndLeavesTheTerminal(t *testing.T) {
 	// The guest ends the session at once: the stream reaches EOF.
 	g := stuckGuest{stream: &stuckStream{closed: make(chan struct{})}}
 	_ = g.stream.Close()
-	if _, err := runTTY(context.Background(), g, tty, io.Discard, "u", "/w", []string{"/bin/sh"}, nil); err == nil {
-		t.Fatal("runTTY on a closed stream = nil error")
+	if _, err := Run(context.Background(), g, tty, io.Discard, agent.TTYRequest{User: "u", Command: "/bin/sh"}); err == nil {
+		t.Fatal("Run on a closed stream = nil error")
 	}
 
 	if _, err := ptmx.Write([]byte("k\n")); err != nil { // canonical again: a line

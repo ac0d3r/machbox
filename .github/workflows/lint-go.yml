@@ -36,10 +36,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # GitHub matches paths against a whole pull request, so a push of docs alone
+  # gets here too: skip what has passed with the same files (as in paths).
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      tested: ${{ steps.passed.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: key
+        run: echo "key=passed-${{ hashFiles('**/*.go', 'testdata/**', 'guest-agent/**', 'Makefile', 'entitlements.plist', 'go.mod', 'go.sum', '.golangci.yml', '.github/workflows/lint-go.yml') }}" >> "$GITHUB_OUTPUT"
+
+      - id: passed
+        uses: actions/cache/restore@v6
+        with:
+          path: passed
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
   # What does not need macOS, whose runners are scarce: a quick first answer,
   # and the gateway on Linux, where a full socket blocks instead of dropping.
   portable:
     name: portable
+    needs: changes
+    if: needs.changes.outputs.tested != 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -74,6 +98,8 @@ jobs:
   # One job for all: each would wait for a macOS runner of its own.
   macos:
     name: build, lint and test
+    needs: changes
+    if: needs.changes.outputs.tested != 'true' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -98,3 +124,16 @@ jobs:
         # Also when lint fails, but not without the image to embed.
         if: ${{ !cancelled() && hashFiles('internal/assets/data/*') != '' }}
         run: go test -race ./...
+
+  passed:
+    name: passed
+    needs: [changes, portable, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: touch passed
+
+      - uses: actions/cache/save@v6
+        with:
+          path: passed
+          key: ${{ needs.changes.outputs.key }}
