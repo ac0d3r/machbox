@@ -78,7 +78,7 @@ func (j *Job) attach(ctx context.Context, g Guest, wd agent.WorkDir, args, env [
 func giveWorkDir(ctx context.Context, g Guest, user, workDir string) error {
 	err := runTask(ctx, g, &agent.Task{
 		Command: "/bin/sh",
-		Args: []string{"-c", `u=$1 wd=$2; /usr/sbin/chown -R "$u:$(/usr/bin/id -gn "$u")" "$wd"`,
+		Args: []string{"-c", `PATH=/usr/bin:/bin:/usr/sbin:/sbin; chown -R "$1:$(id -gn "$1")" "$2"`,
 			"sh", user, workDir},
 		Timeout: int(prepareTimeout / time.Second),
 	})

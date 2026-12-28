@@ -1,0 +1,12 @@
+[Unit]
+Description=machbox guest agent
+
+[Service]
+ExecStart=/usr/local/libexec/machbox-guest
+Restart=always
+RestartSec=1
+# Tasks inherit it.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+[Install]
+WantedBy=multi-user.target

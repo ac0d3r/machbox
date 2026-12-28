@@ -1,8 +1,9 @@
 # AGENTS.md
 
-machbox runs plugin workflows in disposable macOS guests on Apple's
+machbox runs plugin workflows in disposable macOS and Linux guests on Apple's
 Virtualization.framework. `docs/architecture.md` describes how it works; read
-it before changing runs, the guest agent, the network or the plugin contract.
+it before changing runs, the guest agent or the network, and `docs/plugins.md`
+before changing the plugin contract.
 
 ## Build and test
 
@@ -13,7 +14,7 @@ it before changing runs, the guest agent, the network or the plugin contract.
   placeholder first, as CI does (see `.github/workflows/`). CI is
   path-filtered; run tests and lint locally for what you change.
 - Changes that only a real guest shows (boot, the agent, the gateway, attach)
-  need a run against a baseline: the demo plugin in `testdata/` has workflows
+  need a run against a baseline: the demo plugins in `testdata/` have workflows
   for that.
 
 - Code about VMs on the Mac goes in `internal/platform/vz`; other code that
@@ -56,7 +57,7 @@ it before changing runs, the guest agent, the network or the plugin contract.
   change (baselines then need `machbox vm setup`). Behaviour changes inside the
   agent that keep the API do not bump it, but still reach users only after
   setup.
-- The plugin contract has its own version. Keep the manifest docs and the
+- The plugin contract has its own version. Keep `docs/plugins.md` and the
   JSON schema in `docs/` in step with the parser; nothing checks them.
 
 ## Conventions

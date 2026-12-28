@@ -1,5 +1,5 @@
-// Package assets holds the ~/.machbox layout and the guest disk image embedded
-// in the binary.
+// Package assets holds the ~/.machbox layout and the guest disk images
+// embedded in the binary.
 package assets
 
 import (
@@ -42,13 +42,21 @@ func Init() error {
 
 // GuestDMG returns the path of the embedded guest disk image, extracting it
 // on first use. Only commands that attach it to a VM need to call this.
-var GuestDMG = sync.OnceValues(func() (string, error) {
-	p, err := extractContentAddressed(dataFS, "data/guest.dmg", dataDir())
-	if err != nil {
-		return "", fmt.Errorf("extract guest.dmg: %w", err)
-	}
-	return p, nil
-})
+var GuestDMG = extracted("guest.dmg")
+
+// LinuxSeed is GuestDMG for Linux guests: the disk cloud-init sets them up
+// from.
+var LinuxSeed = extracted("linux-seed.iso")
+
+func extracted(name string) func() (string, error) {
+	return sync.OnceValues(func() (string, error) {
+		p, err := extractContentAddressed(dataFS, "data/"+name, dataDir())
+		if err != nil {
+			return "", fmt.Errorf("extract %s: %w", name, err)
+		}
+		return p, nil
+	})
+}
 
 // extractContentAddressed writes the embedded file name to
 // dir/<stem>-<sha256[:12]><ext> unless it is already there, and returns

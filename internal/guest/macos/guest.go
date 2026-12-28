@@ -64,8 +64,8 @@ func (Guest) WaitSession(ctx context.Context, getInfo func(context.Context) (age
 	for {
 		info, err := getInfo(waitCtx)
 		if err == nil && info.ConsoleUser != "" {
-			// Steps run as this user, and the guest may lie: refuse anything
-			// but a user name.
+			// Terminal sessions run as this user, and the guest may lie:
+			// refuse anything but a user name.
 			if !agent.ValidUserName(info.ConsoleUser) {
 				return "", fmt.Errorf("guest console user %q is not a valid user name", info.ConsoleUser)
 			}

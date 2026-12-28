@@ -1,0 +1,8 @@
+# By name: each run has another MAC address. Optional: most have no network,
+# and the boot must not wait for one.
+version: 2
+ethernets:
+  all:
+    match: { name: "e*" }
+    dhcp4: true
+    optional: true

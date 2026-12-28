@@ -1,0 +1,9 @@
+#cloud-config
+# Read by cloud-init on a baseline's first boot.
+ssh_pwauth: false
+runcmd:
+  - mkdir -p /run/machbox-seed
+  - mount -o ro /dev/disk/by-label/cidata /run/machbox-seed
+  - sh /run/machbox-seed/install.sh
+  - umount /run/machbox-seed
+  - systemctl start --no-block machbox-guest

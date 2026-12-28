@@ -1,0 +1,14 @@
+#!/bin/sh
+# check <sample> <output>: can this user read the share and write here?
+{
+	echo "user: $(id -un)"
+	echo "workdir: $(pwd)"
+	wc -c <"$1" >/dev/null && echo "sample: readable"
+	touch "$1" 2>/dev/null && echo "sample: WRITABLE"
+	grep ' / ' /proc/mounts | cut -d' ' -f1-3
+	df -h / | tail -1
+	systemctl is-system-running
+	systemctl --failed --no-legend
+	systemd-analyze time 2>&1 | head -1
+	ls -ldn "$(dirname "$0")/../.."
+} 2>&1 | tee "$2"

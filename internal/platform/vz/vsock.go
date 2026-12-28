@@ -2,6 +2,7 @@ package vz
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 
@@ -33,7 +34,7 @@ func (m *Machine) connectVsock(ctx context.Context, port uint32) (net.Conn, erro
 
 	devices := m.vm.SocketDevices()
 	if len(devices) == 0 {
-		return nil, fmt.Errorf("no virtio socket device available")
+		return nil, errors.New("no virtio socket device available")
 	}
 
 	type result struct {

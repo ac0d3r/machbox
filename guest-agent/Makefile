@@ -8,9 +8,13 @@ BUILD_DIR := build
 DMG_DIR := $(BUILD_DIR)/dmg
 APP_DIR := $(DMG_DIR)/$(APP_NAME).app
 
-.PHONY: all clean build-agent package uninstall
+# A NoCloud disk: cloud-init finds it by its volume name.
+SEED_DIR := $(BUILD_DIR)/seed
+SEED_ISO := $(BUILD_DIR)/linux-seed.iso
 
-all: package
+.PHONY: all clean build-agent package linux-seed uninstall
+
+all: package linux-seed
 
 build-agent:
 	mkdir -p $(BUILD_DIR)
@@ -36,6 +40,13 @@ package: build-agent
 	cp "$(BUILD_DIR)/$(AGENT_NAME)" macos/$(LABEL).plist macos/app/install.sh "$(APP_DIR)/Contents/Resources/"
 
 	codesign --force --sign "$(SIGN_IDENTITY)" --options runtime "$(APP_DIR)"
+
+linux-seed:
+	rm -rf "$(SEED_DIR)" "$(SEED_ISO)"
+	mkdir -p "$(SEED_DIR)"
+	cp linux/seed/* "$(SEED_DIR)/"
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "-s -w" -trimpath -o "$(SEED_DIR)/$(AGENT_NAME)" .
+	hdiutil makehybrid -quiet -iso -joliet -default-volume-name cidata -o "$(SEED_ISO)" "$(SEED_DIR)"
 
 clean:
 	rm -rf $(BUILD_DIR)

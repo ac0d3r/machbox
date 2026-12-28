@@ -117,7 +117,7 @@ func TestDuplicateFailureLeavesNothing(t *testing.T) {
 // An import that fails leaves no directory behind.
 func TestImportFailureLeavesNothing(t *testing.T) {
 	dir := useDir(t)
-	if _, err := Import(t.Context(), ImportOptions{VbvmPath: filepath.Join(dir, "missing.vbvm"), Name: "x"}); err == nil {
+	if _, err := Import(t.Context(), ImportOptions{Path: filepath.Join(dir, "missing.vbvm"), Name: "x"}); err == nil {
 		t.Fatal("imported a missing VM")
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {

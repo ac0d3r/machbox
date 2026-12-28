@@ -8,6 +8,7 @@ require (
 	github.com/containers/gvisor-tap-vsock v0.9.0
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
+	github.com/lima-vm/go-qcow2reader v0.8.0
 	github.com/miekg/dns v1.1.73
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.8.1

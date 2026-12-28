@@ -5,6 +5,7 @@
 package baseline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ac0d3r/machbox/internal/guest/linux"
 	"github.com/ac0d3r/machbox/internal/guest/macos"
 	"github.com/ac0d3r/machbox/internal/platform"
 
@@ -22,25 +24,24 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// guestMacOS is the GuestOS of a macOS baseline.
-const guestMacOS = "macos"
-
 // ImportOptions configures a baseline import.
 type ImportOptions struct {
-	VbvmPath string // source VirtualBuddy bundle; never modified
-	Name     string // display name, unique among baselines
+	// Path is a VirtualBuddy bundle (macOS) or a disk image, raw or qcow2
+	// (Linux); never modified.
+	Path string
+	Name string // display name, unique among baselines
 }
 
-// Import clones a VirtualBuddy VM into the managed baseline directory, runs setup
-// (GUI + guest agent handshake), and records the baseline. On failure the
-// clone is removed and nothing is recorded.
+// Import copies a VM into the managed baseline directory, sets it up with the
+// guest agent, and records the baseline. On failure the copy is removed and
+// nothing is recorded.
 func Import(ctx context.Context, opts ImportOptions) (b *Baseline, err error) {
 	name := strings.TrimSpace(opts.Name)
 	if name == "" {
 		return nil, errors.New("name is required")
 	}
-	if strings.TrimSpace(opts.VbvmPath) == "" {
-		return nil, errors.New("vbvm path is required")
+	if strings.TrimSpace(opts.Path) == "" {
+		return nil, errors.New("path is required")
 	}
 	// Checked again when the baseline is recorded; this saves setting up
 	// one that cannot be.
@@ -48,16 +49,23 @@ func Import(ctx context.Context, opts ImportOptions) (b *Baseline, err error) {
 		return nil, err
 	}
 
-	src, err := filepath.Abs(opts.VbvmPath)
+	src, err := filepath.Abs(opts.Path)
 	if err != nil {
-		return nil, fmt.Errorf("resolve vbvm path: %w", err)
+		return nil, fmt.Errorf("resolve path: %w", err)
+	}
+	info, err := os.Stat(src)
+	if err != nil {
+		return nil, err
+	}
+	system := platform.GuestLinux
+	if info.IsDir() { // a VirtualBuddy bundle; it runs only macOS
+		system = platform.GuestMacOS
 	}
 	id, err := newUUID()
 	if err != nil {
 		return nil, err
 	}
-	// VirtualBuddy runs only macOS.
-	b = &Baseline{UUID: id, Name: name, GuestOS: guestMacOS}
+	b = &Baseline{UUID: id, Name: name, GuestOS: system}
 	guest, err := b.Guest()
 	if err != nil {
 		return nil, err
@@ -117,11 +125,18 @@ func removeIncomplete(dir string) {
 	logrus.Infof("removed incomplete baseline %s", dir)
 }
 
+// System returns the name of the baseline's guest system.
+func (b *Baseline) System() string {
+	return cmp.Or(b.GuestOS, platform.GuestMacOS) // older records name none
+}
+
 // Guest returns the guest system the baseline runs.
 func (b *Baseline) Guest() (platform.GuestOS, error) {
-	switch b.GuestOS {
-	case guestMacOS, "": // older records name none
+	switch b.System() {
+	case platform.GuestMacOS:
 		return macos.Guest{}, nil
+	case platform.GuestLinux:
+		return linux.Guest{}, nil
 	default:
 		return nil, fmt.Errorf("baseline %s runs guest system %q, which this machbox does not support", b.Name, b.GuestOS)
 	}
@@ -170,9 +185,9 @@ func applySetup(b *Baseline, res *platform.SetupResult) {
 	b.Features = res.Features
 }
 
-// Reconfigure boots an imported baseline with the current guest.dmg attached
-// so the user can run Machbox Setup, then refreshes guest metadata in its
-// record. The on-disk baseline is kept on failure.
+// Reconfigure sets an imported baseline up again, with the current guest
+// agent, then refreshes guest metadata in its record. The on-disk baseline is
+// kept on failure.
 func Reconfigure(ctx context.Context, identifier string) (*Baseline, error) {
 	b, err := Resolve(identifier)
 	if err != nil {

@@ -131,6 +131,7 @@ func TestAttachStepSkipped(t *testing.T) {
 	j, wd, c := attachJob(t, `
 manifest_version: 1
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:
@@ -153,6 +154,7 @@ func TestAttachStepFails(t *testing.T) {
 	j, wd, c := attachJob(t, `
 manifest_version: 1
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:
@@ -194,6 +196,7 @@ func TestRunEndsDuringSession(t *testing.T) {
 	j, wd, c := attachJob(t, `
 manifest_version: 1
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:
@@ -224,6 +227,7 @@ func TestStepErrorKeepsCause(t *testing.T) {
 	j, wd := newManifestJob(t, `
 manifest_version: 1
 name: p
+requires: {os: macos}
 workflows:
   w:
     steps:

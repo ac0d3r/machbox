@@ -6,6 +6,16 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["manifest_version", "name", "workflows"],
+  "anyOf": [
+    { "required": ["requires"], "properties": { "requires": { "required": ["os"] } } },
+    {
+      "properties": {
+        "workflows": {
+          "additionalProperties": { "required": ["requires"], "properties": { "requires": { "required": ["os"] } } }
+        }
+      }
+    }
+  ],
   "properties": {
     "manifest_version": {
       "description": "Plugin contract version implemented by machbox.",
@@ -75,15 +85,36 @@
         }
       }
     },
+    "constraints": {
+      "type": "string",
+      "pattern": "^\\s*(>=|<=|==|>|<)\\s*[0-9]+(\\.[0-9]+)*\\s*(,\\s*(>=|<=|==|>|<)\\s*[0-9]+(\\.[0-9]+)*\\s*)*$"
+    },
     "requires": {
-      "description": "Guest requirements; checked against the baseline before boot and the live guest after. A workflow's add to the plugin's: both macos constraints apply, its sip wins, features add up.",
+      "description": "Guest requirements; checked against the baseline before boot and the live guest after. A workflow's add to the plugin's: the version constraints of both apply, its os and sip win, features add up.",
       "type": "object",
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "required": ["os"], "properties": { "os": { "const": "linux" } } },
+          "then": { "properties": { "version": false, "sip": false } }
+        },
+        {
+          "if": { "required": ["os"], "properties": { "os": { "const": "macos" } } },
+          "then": { "properties": { "kernel": false } }
+        }
+      ],
       "properties": {
-        "macos": {
-          "description": "Comma-separated version constraints, e.g. \">=14.0\" or \">=14, <16\".",
-          "type": "string",
-          "pattern": "^\\s*(>=|<=|==|>|<)\\s*[0-9]+(\\.[0-9]+)*\\s*(,\\s*(>=|<=|==|>|<)\\s*[0-9]+(\\.[0-9]+)*\\s*)*$"
+        "os": {
+          "description": "The guest system. Required, here or in each workflow.",
+          "enum": ["macos", "linux"]
+        },
+        "version": {
+          "description": "macOS version, for os: macos. Comma-separated constraints, e.g. \">=14.0\" or \">=14, <16\".",
+          "$ref": "#/definitions/constraints"
+        },
+        "kernel": {
+          "description": "Linux kernel version, for os: linux. Comma-separated constraints, e.g. \">=6.8\".",
+          "$ref": "#/definitions/constraints"
         },
         "sip": { "enum": ["disabled", "enabled"] },
         "features": {
