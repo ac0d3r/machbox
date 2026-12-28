@@ -95,12 +95,17 @@ func withGuest(ctx context.Context, dir string, disks []platform.StorageDisk,
 	return powerOff(ctx, c, m)
 }
 
+// powerOffScript lets the boot finish first: the agent answers before that,
+// and a service stopped while it starts can hold up the shutdown for 90 s.
+const powerOffScript = `timeout 30 systemctl is-system-running --wait >/dev/null
+systemctl poweroff`
+
 // powerOff has the guest shut down, so that all it wrote is on its disk.
 func powerOff(ctx context.Context, c *agent.Client, m platform.Machine) error {
 	ctx, cancel := context.WithTimeout(ctx, shutdownTimeout)
 	defer cancel()
 	// The connection may end before the answer.
-	_, taskErr := c.RunTask(ctx, &agent.Task{Command: "systemctl", Args: []string{"poweroff"}})
+	_, taskErr := c.RunTask(ctx, &agent.Task{Command: "/bin/sh", Args: []string{"-c", powerOffScript}})
 	select {
 	case <-m.AlreadyShutdown():
 		return nil
