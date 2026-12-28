@@ -78,6 +78,11 @@ func renamed() -> Bool {
     }
 }
 
+/// trim.sh leaves this once everything is off. Read as a file: preferences are cached.
+func trimmed() -> Bool {
+    NSDictionary(contentsOfFile: "/Library/Preferences/dev.machbox.guest.plist")?["trimmed"] as? Bool ?? false
+}
+
 let extras = [
     Extra(id: "clt", title: "Xcode Command Line Tools",
           detail: "Developer tools (otool, nm, clang…).",
@@ -92,6 +97,11 @@ let extras = [
           actionTitle: "Rename…",
           action: rename,
           done: renamed),
+    Extra(id: "trim", title: "Unneeded macOS services",
+          detail: "Turns off Siri, AirDrop, Spotlight, widgets, automatic updates and more, from the next boot. Sets a plain wallpaper and, with SIP off, removes assets such as dictionaries. Not easily undone.",
+          actionTitle: "Turn Off…",
+          action: .privileged("/bin/sh", [Bundle.main.resourcePath! + "/trim.sh", NSUserName()]),
+          done: trimmed),
 ]
 
 // MARK: - Processes
@@ -203,7 +213,7 @@ final class Model: ObservableObject {
         case let .command(path, args):
             DispatchQueue.global().async { _ = run(path, args) }
         case let .privileged(path, args):
-            asking = .command(id: extra.id, title: "Install \(extra.title)", path: path, args: args)
+            asking = .command(id: extra.id, title: extra.actionTitle.replacingOccurrences(of: "…", with: "") + ": " + extra.title, path: path, args: args)
         }
     }
 

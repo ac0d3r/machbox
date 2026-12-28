@@ -66,6 +66,14 @@ In the VM window that opens:
    | Xcode Command Line Tools | `clt` |
    | Rosetta 2 | `rosetta` |
    | Computer name: "MacBook Pro" instead of "Virtual Machine" | — |
+   | Unneeded macOS services: turn off | — |
+
+   The last one turns off Siri, AirDrop, Spotlight, widgets, media analysis, automatic updates
+   and [more](../guest-agent/macos/app/trim.sh) from the next boot, so runs have less in the
+   background; `mdfind` then finds nothing. It also sets a plain wallpaper and, with SIP off,
+   removes the Siri, Spotlight, dictionary and language assets, about 740 MB. Gatekeeper,
+   XProtect and TCC stay on. To be able to go back, duplicate the baseline first. Apps that
+   come with macOS cannot be removed: they are on its sealed, read-only system volume.
 
 5. Once the host logs that setup checks passed, close the window to finish.
 

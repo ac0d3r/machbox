@@ -37,7 +37,7 @@ package: build-agent
 		macos/app/MachboxSetup.swift
 
 	cp macos/app/Info.plist "$(APP_DIR)/Contents/"
-	cp "$(BUILD_DIR)/$(AGENT_NAME)" macos/$(LABEL).plist macos/app/install.sh "$(APP_DIR)/Contents/Resources/"
+	cp "$(BUILD_DIR)/$(AGENT_NAME)" macos/$(LABEL).plist macos/app/install.sh macos/app/trim.sh "$(APP_DIR)/Contents/Resources/"
 
 	codesign --force --sign "$(SIGN_IDENTITY)" --options runtime "$(APP_DIR)"
 
