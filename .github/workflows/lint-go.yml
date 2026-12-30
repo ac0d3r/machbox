@@ -58,9 +58,8 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
 
-  # Nothing here waits for a macOS runner, which can take hours. The tests of
-  # the packages that need one are in test-macos.yml, run by hand. Also the
-  # gateway on Linux, where a full socket blocks instead of dropping.
+  # The tests that need no Mac; test-macos.yml has the others. The gateway's
+  # matter here: on Linux a full socket blocks instead of dropping.
   portable:
     name: portable
     needs: changes
@@ -124,8 +123,8 @@ jobs:
       - name: Build machbox
         run: macos-go-arm64 build -o "$RUNNER_TEMP/machbox" .
 
-      # The environment macos-go-arm64 sets for go: cgo needs the SDK. Also
-      # reports tests that do not compile, those only macOS runs included.
+      # In the environment macos-go-arm64 gives go. Also reports tests that do
+      # not compile, those that need a Mac included.
       - name: golangci-lint
         if: ${{ !cancelled() }}
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -134,8 +133,6 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: "1"
           CC: macos-arm64-clang
-          CXX: macos-arm64-clang++
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
         with:
           version: v2.15.0
 

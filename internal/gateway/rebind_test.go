@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,14 +13,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var lastID atomic.Uint32
+var lastID uint16
 
 // dnsFrame is a guest's query for name, padded as short frames are.
 func dnsFrame(t *testing.T, dst, name string, qtype uint16) []byte {
 	t.Helper()
 	m := new(mdns.Msg)
 	m.SetQuestion(name, qtype)
-	m.Id = uint16(lastID.Add(1)) // never one query's twice
+	lastID++ // a query's own: the same one again is a retransmission
+	m.Id = lastID
 	q, err := m.Pack()
 	if err != nil {
 		t.Fatal(err)
@@ -78,14 +78,6 @@ func TestRebinderAnswer(t *testing.T) {
 // answer. The same ID from another port is another query.
 func TestRebinderRetransmit(t *testing.T) {
 	r := newRebinder([]*Rebind{{Host: "a.test", Answers: addrs("192.0.2.1", "192.0.2.2", "192.0.2.3"), Mode: RebindRoundRobin}})
-	resolve := func(f []byte) string {
-		t.Helper()
-		m := new(mdns.Msg)
-		if err := m.Unpack(r.answer(f)[42:]); err != nil {
-			t.Fatal(err)
-		}
-		return addresses(m)
-	}
 	first, second := dnsFrame(t, gatewayIP, "a.test.", mdns.TypeA), dnsFrame(t, gatewayIP, "a.test.", mdns.TypeA)
 	otherPort := slices.Clone(second)
 	otherPort[14+20]++
@@ -98,7 +90,7 @@ func TestRebinderRetransmit(t *testing.T) {
 		{otherPort, "192.0.2.3"},
 		{first, "192.0.2.1"},
 	} {
-		if got := resolve(tt.frame); got != tt.want {
+		if got := addresses(unpackReply(t, r.answer(tt.frame))); got != tt.want {
 			t.Errorf("query %d = %s, want %s", i+1, got, tt.want)
 		}
 	}
@@ -182,6 +174,16 @@ func guestResolver(t *testing.T, fd int) func(name string, qtype uint16) *mdns.M
 	}
 }
 
+// unpackReply returns the DNS message in a frame from rebinder.answer.
+func unpackReply(t *testing.T, frame []byte) *mdns.Msg {
+	t.Helper()
+	m := new(mdns.Msg)
+	if err := m.Unpack(frame[42:]); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
 // addresses are the A records in m, or its error.
 func addresses(m *mdns.Msg) string {
 	if m.Rcode != mdns.RcodeSuccess {
@@ -198,9 +200,7 @@ func TestRebindModes(t *testing.T) {
 	const a, b, c = "203.0.113.10", "127.0.0.1", "192.168.1.1"
 	r := newRebinder([]*Rebind{
 		{Host: "seq.test", Answers: addrs(a, a, b), Mode: RebindSequence},
-		{Host: "rr.test", Answers: addrs(a, b), Mode: RebindRoundRobin, TTL: 7},
-		{Host: "seq3.test", Answers: addrs(a, b, c), Mode: RebindSequence},
-		{Host: "rr3.test", Answers: addrs(a, b, c), Mode: RebindRoundRobin},
+		{Host: "rr.test", Answers: addrs(a, b, c), Mode: RebindRoundRobin, TTL: 7},
 		{Host: "rr1.test", Answers: addrs(a), Mode: RebindRoundRobin},
 		{Host: "rand.test", Answers: addrs(a, b), Mode: RebindRandom},
 		{Host: "all.test", Answers: addrs(a, b), Mode: RebindAll},
@@ -215,11 +215,7 @@ func TestRebindModes(t *testing.T) {
 		if f == nil {
 			return nil
 		}
-		m := new(mdns.Msg)
-		if err := m.Unpack(f[42:]); err != nil {
-			t.Fatal(err)
-		}
-		return m
+		return unpackReply(t, f)
 	}
 
 	// Another type has no records, and uses up no answer.
@@ -232,9 +228,7 @@ func TestRebindModes(t *testing.T) {
 	}{
 		{"Seq.test.", []string{a, a}},
 		{"seq.test.", []string{b, b, b}}, // the same name
-		{"rr.test.", []string{a, b, a, b}},
-		{"seq3.test.", []string{a, b, c, c, c}},
-		{"rr3.test.", []string{a, b, c, a, b, c, a}},
+		{"rr.test.", []string{a, b, c, a, b, c, a}},
 		{"rr1.test.", []string{a, a, a}},
 		{"all.test.", []string{a + "+" + b, a + "+" + b}},
 		{"x1.w.test.", []string{a, b, b}},

@@ -310,7 +310,8 @@ func (a *Auth) validate() error {
 	return nil
 }
 
-// Rebind is a name whose address changes from one query to the next.
+// Rebind is a name whose address changes from one query to the next. Its
+// fields are gateway.Rebind's.
 type Rebind struct {
 	// Host is a name in gateway.RebindDomain, or *.<name> for every name
 	// below that one.
@@ -332,7 +333,8 @@ var rebindHostRe = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9]
 
 // Gateway returns the rebind the gateway serves.
 func (rb *Rebind) Gateway() *gateway.Rebind {
-	return &gateway.Rebind{Host: rb.Host, Answers: rb.Answers, Mode: rb.Mode, TTL: rb.TTL}
+	out := gateway.Rebind(*rb)
+	return &out
 }
 
 func (rb *Rebind) validate() error {

@@ -45,8 +45,8 @@ const (
 // policy still checks where the guest's frames go.
 type Rebind struct {
 	// Host is a name in RebindDomain, in lower case, or *.<name> for every
-	// name below that one, each going through the answers on its own. An exact name goes
-	// before a wildcard, a longer wildcard before a shorter one.
+	// name below that one, each going through the answers on its own. An
+	// exact name goes before a wildcard, a longer wildcard before a shorter.
 	Host string
 	// Answers are IPv4: 1 to MaxRebindAnswers.
 	Answers []netip.Addr
@@ -69,13 +69,10 @@ type rebinder struct {
 	logged int
 }
 
-// rebindState is where a name is in its answers.
+// rebindState is a name's last query and the index of the answer it got.
 type rebindState struct {
-	// query is the last one, which got the answer at index last.
 	query queryID
 	last  int
-	// next is the index of the answer to another query.
-	next int
 }
 
 // queryID tells a query from another one: a resolver that had no reply in
@@ -110,7 +107,7 @@ func (r *rebinder) lookup(name string) *Rebind {
 // answer returns the frame that answers the guest's frame, or nil if it is
 // not a query for a name that rebinds.
 func (r *rebinder) answer(frame []byte) []byte {
-	payload := dnsQuery(frame, r.gateway)
+	port, payload := dnsQuery(frame, r.gateway)
 	if payload == nil {
 		return nil
 	}
@@ -131,7 +128,7 @@ func (r *rebinder) answer(frame []byte) []byte {
 	m.Compress = true
 	// The name exists, but has no records of another type (AAAA, HTTPS).
 	if question.Qtype == dns.TypeA {
-		ips := r.pick(rb, name, queryID{port: sourcePort(frame), id: q.Id})
+		ips := r.pick(rb, name, queryID{port: port, id: q.Id})
 		for _, ip := range ips {
 			m.Answer = append(m.Answer, &dns.A{
 				Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: rb.TTL},
@@ -159,19 +156,18 @@ func (r *rebinder) pick(rb *Rebind, name string, query queryID) []netip.Addr {
 		return rb.Answers[i : i+1]
 	}
 	st, known := r.names[name]
-	if known && st.query == query {
-		return rb.Answers[st.last : st.last+1]
-	}
-	i := st.next
-	next := i + 1
-	if next == len(rb.Answers) {
-		next = i // RebindSequence keeps to the last
-		if rb.Mode == RebindRoundRobin {
-			next = 0
+	i := st.last
+	if known && st.query != query {
+		i++
+		if i == len(rb.Answers) {
+			i = st.last // RebindSequence keeps to the last
+			if rb.Mode == RebindRoundRobin {
+				i = 0
+			}
 		}
 	}
 	if known || len(r.names) < maxRebindNames {
-		r.names[name] = rebindState{query: query, last: i, next: next}
+		r.names[name] = rebindState{query: query, last: i}
 	}
 	return rb.Answers[i : i+1]
 }
@@ -188,11 +184,11 @@ func (r *rebinder) log(name string, ips []netip.Addr) {
 	logrus.Infof("rebind: %s resolves to %v%s", clean(strings.TrimSuffix(name, ".")), ips, more)
 }
 
-// dnsQuery returns the payload of a UDP packet for server's port 53 in an
-// Ethernet frame, or nil.
-func dnsQuery(frame []byte, server netip.Addr) []byte {
+// dnsQuery returns the source port and payload of a UDP packet for server's
+// port 53 in an Ethernet frame, or no payload.
+func dnsQuery(frame []byte, server netip.Addr) (port uint16, payload []byte) {
 	if len(frame) < 14+20 || binary.BigEndian.Uint16(frame[12:14]) != etherTypeIPv4 {
-		return nil
+		return 0, nil
 	}
 	pkt := frame[14:]
 	// Without the padding of a short frame.
@@ -202,16 +198,9 @@ func dnsQuery(frame []byte, server netip.Addr) []byte {
 	ihl := int(pkt[0]&0x0f) * 4
 	if ihl < 20 || len(pkt) < ihl+8 || pkt[9] != protoUDP || netip.AddrFrom4([4]byte(pkt[16:20])) != server ||
 		binary.BigEndian.Uint16(pkt[ihl+2:ihl+4]) != 53 {
-		return nil
+		return 0, nil
 	}
-	return pkt[ihl+8:]
-}
-
-// sourcePort is the source port of a frame for which dnsQuery returned a
-// payload.
-func sourcePort(frame []byte) uint16 {
-	pkt := frame[14:]
-	return binary.BigEndian.Uint16(pkt[int(pkt[0]&0x0f)*4:])
+	return binary.BigEndian.Uint16(pkt[ihl : ihl+2]), pkt[ihl+8:]
 }
 
 // udpReply returns the frame that carries payload back to the sender of
