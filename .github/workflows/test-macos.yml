@@ -1,0 +1,43 @@
+name: Test on macOS
+
+# All the tests, with those Linux cannot run (lint-go.yml has the others).
+# Not for pull requests: a macOS runner can be hours away, and a job that gets
+# none fails. Then run it again, by hand.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "**/*.go"
+      - "testdata/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/test-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the latest main matters: a newer push replaces one still waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Prepare embed
+        run: |
+          mkdir -p internal/assets/data/ && touch internal/assets/data/placeholder
+
+      - name: Test machbox
+        run: go test -race ./...
