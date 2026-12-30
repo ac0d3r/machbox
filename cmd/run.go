@@ -27,21 +27,21 @@ func newRunCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [flags] <plugin> [<workflow> [inputs...]]",
 		Short: "Run a plugin workflow in a disposable VM",
-		Long: "Runs a workflow of <plugin>, a directory with plugin.yml or the name of an " +
-			"installed plugin, in a fresh snapshot of a baseline. Flags go before <plugin>; everything " +
-			"after <workflow> sets the workflow's inputs (--<input> <value> or positional). " +
+		Long: "Runs a workflow of <plugin>, a directory with plugin.yml, in a fresh snapshot of a " +
+			"baseline. Flags go before <plugin>; everything after <workflow> sets the workflow's inputs " +
+			"(--<input> <value> or positional). " +
 			"Without <workflow>, lists the plugin's workflows; with --help after it, its inputs.\n\n" +
 			"Step logs, outputs and job.json are kept in ~/.machbox/jobs/<id>/, printed when the job ends.\n\n" +
 			"An attach step logs this terminal in to the guest as its console user, in the workdir, on a " +
 			"terminal the guest agent opens (no guest network needed); the step ends with the session. " +
 			"Without a terminal on stdin and stdout, attach steps are skipped.",
-		Example: "  machbox run --vm sonoma example analyze ./sample.zip\n" +
+		Example: "  machbox run --vm sonoma ./machbox-plugin analyze ./sample.zip\n" +
 			"  machbox run --gui testdata/plugins/demo explore ./sample\n" +
 			"  machbox run testdata/plugins/demo info ./sample",
 		Args:         cobra.MinimumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			p, err := loadPlugin(args[0])
+			p, err := plugin.Load(args[0])
 			if err != nil {
 				return err
 			}

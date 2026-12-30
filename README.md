@@ -39,8 +39,8 @@ The compiled binary will be at `bin/machbox`.
 
 ```bash
 machbox vm import /path/to/<vm>.vbvm base     # once: import a VirtualBuddy VM, then run Machbox Setup in it
-machbox plugin install https://github.com/ac0d3r/machbox-malware
-machbox run ac0d3r/machbox-malware            # list its workflows
+curl -fL https://github.com/ac0d3r/machbox-malware/releases/latest/download/machbox-malware.tar.gz | tar xz
+machbox run ./machbox-malware                 # list its workflows
 ```
 
 For Linux guests, import an arm64 cloud image instead: `machbox vm import <image> ubuntu` ([more](./docs/environment-setup.md#linux)).
@@ -48,7 +48,7 @@ For Linux guests, import an arm64 cloud image instead: `machbox vm import <image
 ## Usage
 
 - [Environment Setup](./docs/environment-setup.md): prepare and import a baseline: a VirtualBuddy VM or a Linux cloud image.
-- [Plugins](./docs/plugins.md): install, run, update and remove plugins.
+- [Plugins](./docs/plugins.md): download, run and write plugins.
 - [Architecture](./docs/architecture.md): how baselines, runs, the guest agent, plugins and the network work.
 
 ## Plugins

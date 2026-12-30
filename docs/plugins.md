@@ -2,29 +2,24 @@
 
 A plugin bundles tools and workflows in `plugin.yml`; `machbox run` executes one workflow in a disposable VM.
 
-## Install
+## Download
+
+A plugin is a directory; there is nothing to install. Download a release, or clone the repository if its tools need no build:
 
 ```sh
-machbox plugin install https://github.com/user/machbox-plugin                  # latest release
-machbox plugin install https://github.com/user/machbox-plugin --version v0.1.0 # a given release
+curl -fL https://github.com/user/machbox-plugin/releases/latest/download/machbox-plugin.tar.gz | tar xz
 ```
 
-Plugins go to `~/.machbox/plugins/<owner>/<repo>/`; `--force` reinstalls one. The download is checked against GitHub's SHA-256 digest, if there is one.
+To update a plugin, replace its directory with a newer release; to remove it, delete the directory.
 
-Commands take `owner/repo`, or the plugin's name if only one installed plugin has it:
-
-```sh
-machbox plugin list
-REPO                 NAME     VERSION
-user/machbox-plugin  example  0.1.0
-```
+**Only run plugins you trust**: machbox does not check where one came from. Read its `plugin.yml` first, above all `network`, `egress` and [`proxies`](#proxies), which decide what the guest reaches and which host variables go where.
 
 ## Run
 
 ```sh
-machbox run example                       # list its workflows
-machbox run example analyze --help        # a workflow's inputs
-machbox run example analyze ./sample.zip
+machbox run ./machbox-plugin                  # list its workflows
+machbox run ./machbox-plugin analyze --help   # a workflow's inputs
+machbox run ./machbox-plugin analyze ./sample.zip
 ```
 
 Flags go before the plugin:
@@ -39,9 +34,7 @@ Flags go before the plugin:
 | `--gui` | show the VM window |
 | `--show-output` | also print step output |
 
-`<plugin>` can also be a directory, which wins over an installed plugin of that name: `machbox run ./machbox-plugin analyze ./sample.zip`.
-
-To change an installed plugin, e.g. a workflow's `network`, edit its `plugin.yml`; `plugin update` replaces the edits.
+To change a plugin, e.g. a workflow's `network`, edit its `plugin.yml`.
 
 ### Results
 
@@ -56,13 +49,6 @@ The job directory, `~/.machbox/jobs/<id>/`, is printed when the job ends:
 | `machbox.log` | machbox's own log during terminal sessions |
 
 `machbox job prune` removes finished jobs, after asking (`-y` to skip).
-
-## Update and remove
-
-```sh
-machbox plugin update user/machbox-plugin   # to the latest release, if its tag changed
-machbox plugin remove user/machbox-plugin
-```
 
 ## Writing a plugin
 
@@ -169,7 +155,7 @@ workflows:
 
 ### Publishing
 
-A GitHub release needs a `.tar.gz` asset, named `<repo>.tar.gz` if there are several, with `plugin.yml` and the built tools at its root or in one top-level directory. Links are refused.
+Release a `.tar.gz` with `plugin.yml` and the built tools in one top-level directory. Name it `<repo>.tar.gz`, without the version, so that the [download](#download) link always gets the latest.
 
 ### Editor support
 
