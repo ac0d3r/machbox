@@ -32,7 +32,7 @@ var appDir = func() string {
 
 // Init creates the application directories.
 func Init() error {
-	for _, dir := range []string{appDir, dataDir(), VMsDir(), RunsDir(), JobsDir(), PluginsDir()} {
+	for _, dir := range []string{appDir, dataDir(), VMsDir(), RunsDir(), JobsDir()} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("create dir %s: %w", dir, err)
 		}
@@ -146,7 +146,3 @@ func RunsDir() string { return filepath.Join(appDir, "runs") }
 // JobsDir returns the directory that holds workflow job records
 // (~/.machbox/jobs/<id>/).
 func JobsDir() string { return filepath.Join(appDir, "jobs") }
-
-// PluginsDir returns the directory that holds installed plugins
-// (~/.machbox/plugins/<owner>/<repo>/).
-func PluginsDir() string { return filepath.Join(appDir, "plugins") }
