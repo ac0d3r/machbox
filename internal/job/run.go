@@ -49,6 +49,14 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 		}
 		opts.Boot.Proxies = pxs
 	}
+	if len(wf.Rebind) > 0 {
+		if !opts.Boot.Network.Gateway() {
+			return nil, fmt.Errorf("workflow %s has rebinds, which need --network %s", wf.Name, platform.NetworkGateway)
+		}
+		for _, rb := range wf.Rebind {
+			opts.Boot.Rebinds = append(opts.Boot.Rebinds, rb.Gateway())
+		}
+	}
 	base, err := pickBaseline(opts.Baseline, wf.Requires)
 	if err != nil {
 		return nil, err

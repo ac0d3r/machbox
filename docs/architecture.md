@@ -213,7 +213,8 @@ With `gateway`, the egress policy decides what the guest reaches:
 | **the Mac itself**, loopback included | ✗ | ✗ | ✗ |
 
 - **Every frame** is checked before the network stack (gvisor-tap-vsock), which would connect to anything. Refused ones are dropped, so connections time out.
-- **DNS**: with `none`, only the proxies' names resolve, as queries could carry data out.
+- **DNS**: with `none`, only the workflow's own names (proxies, rebinds) resolve, as queries could carry data out.
+- **[Rebinds](./plugins.md#dns-rebinding)** change what a name resolves to, not what the guest reaches: every frame's address is checked, whatever name it came from.
 - **Private** includes link-local, cloud metadata and `100.64.0.0/10` (Tailscale). For the LAN, macOS must also allow Local Network access to the app machbox runs in.
 - **`--pcap`** captures all frames on the host, refused ones too, up to 1 GiB.
 

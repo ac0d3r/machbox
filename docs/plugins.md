@@ -153,6 +153,39 @@ workflows:
 - Only API keys work, not subscription logins such as Claude Pro or ChatGPT.
 - **Check the `proxies` of a plugin you did not write**: they decide which host variables go where.
 
+### DNS rebinding
+
+`rebind` gives the guest names whose address changes from one DNS query to the next, to test what a DNS rebinding attack reaches:
+
+```yaml
+workflows:
+  rebind:
+    network: gateway
+    rebind:
+      - host: a.rebind.test                  # a name in .test, or "*.rebind.test"
+        answers: [203.0.113.10, 127.0.0.1]   # the attacker's server, then the target: here, the guest itself
+        mode: sequence                       # the default
+        ttl: 0                               # seconds; the default
+    steps:
+      - id: attack
+        run: [tools/attack, "http://a.rebind.test:8080/"]
+```
+
+| `mode` | with `answers: [A, B]`, queries get |
+|---|---|
+| `sequence` | A, B, B, B... |
+| `round-robin` | A, B, A, B... |
+| `random` | A or B |
+| `all` | A and B, each time |
+
+- It needs `network: gateway`, with any `egress`, which must let the guest reach the `answers`; its own addresses, such as `127.0.0.1`, always work.
+- **Queries**: only those for IPv4 addresses count, and one a resolver sends again counts once. A client may still make more than expected: repeat an address, `[A, A, B]`, to give it more than one.
+- **Wildcards**: with `"*.rebind.test"` (in quotes), each name below `rebind.test` counts its own queries, so a new name starts over.
+- **Caches** can keep an address for longer than its `ttl`: macOS 15 keeps one for about 15 seconds, even with `ttl: 0`. Keep trying, or clear the cache in a step with `killall -HUP mDNSResponder`; browsers have their own. A client may also keep using an open connection: have the server close it.
+- The names resolve over UDP only, as resolvers ask by default; over TCP (`dig +tcp`) they do not exist.
+- machbox serves only the names, not the page. For a browser both servers must use the same port, or they are not the same origin.
+- A working example, with both servers in the guest: `rebind` in `testdata/plugins/demo-linux`.
+
 ### Publishing
 
 Release a `.tar.gz` with `plugin.yml` and the built tools in one top-level directory. Name it `<repo>.tar.gz`, without the version, so that the [download](#download) link always gets the latest.

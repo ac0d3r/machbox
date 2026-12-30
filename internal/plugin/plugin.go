@@ -66,6 +66,9 @@ type Workflow struct {
 	// Proxies are served to the guest, each at http://Host; they need the
 	// gateway network, with any egress.
 	Proxies []*Proxy `yaml:"proxies"`
+	// Rebind are names whose address changes from one query to the next;
+	// they need the gateway network, with any egress.
+	Rebind []*Rebind `yaml:"rebind"`
 	// Env is set for every step; a step's own env overrides it.
 	Env   map[string]string `yaml:"env"`
 	Steps []*Step           `yaml:"steps"`
@@ -307,6 +310,57 @@ func (a *Auth) validate() error {
 	return nil
 }
 
+// Rebind is a name whose address changes from one query to the next.
+type Rebind struct {
+	// Host is a name in gateway.RebindDomain, or *.<name> for every name
+	// below that one.
+	Host string `yaml:"host"`
+	// Answers are IPv4 addresses; one may come more than once.
+	Answers []netip.Addr `yaml:"answers"`
+	// Mode is gateway.RebindSequence if omitted.
+	Mode gateway.RebindMode `yaml:"mode"`
+	// TTL is in seconds, as in DNS.
+	TTL uint32 `yaml:"ttl"`
+}
+
+const (
+	maxDNSName = 253
+	maxTTL     = 1<<31 - 1 // RFC 2181
+)
+
+var rebindHostRe = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*` + regexp.QuoteMeta(gateway.RebindDomain) + `$`)
+
+// Gateway returns the rebind the gateway serves.
+func (rb *Rebind) Gateway() *gateway.Rebind {
+	return &gateway.Rebind{Host: rb.Host, Answers: rb.Answers, Mode: rb.Mode, TTL: rb.TTL}
+}
+
+func (rb *Rebind) validate() error {
+	if !rebindHostRe.MatchString(rb.Host) || rb.Host == gateway.RebindDomain || len(rb.Host) > maxDNSName {
+		return fmt.Errorf("host %q must be a name in .%s or *.<name>, in lower case", rb.Host, gateway.RebindDomain)
+	}
+	if n := len(rb.Answers); n == 0 || n > gateway.MaxRebindAnswers {
+		return fmt.Errorf("needs 1 to %d answers, not %d", gateway.MaxRebindAnswers, n)
+	}
+	for i, ip := range rb.Answers {
+		if !ip.Is4() {
+			return fmt.Errorf("answer %d must be an IPv4 address", i+1)
+		}
+	}
+	switch rb.Mode {
+	case "":
+		rb.Mode = gateway.RebindSequence
+	case gateway.RebindSequence, gateway.RebindRoundRobin, gateway.RebindRandom, gateway.RebindAll:
+	default:
+		return fmt.Errorf("unknown mode %q (%s, %s, %s, %s)", rb.Mode,
+			gateway.RebindSequence, gateway.RebindRoundRobin, gateway.RebindRandom, gateway.RebindAll)
+	}
+	if rb.TTL > maxTTL {
+		return fmt.Errorf("ttl must be at most %d", maxTTL)
+	}
+	return nil
+}
+
 func hasControl(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
@@ -475,6 +529,21 @@ func (wf *Workflow) validate() error {
 			return fmt.Errorf("two proxies for %s", px.Host)
 		}
 		hosts[px.Host] = true
+	}
+	if len(wf.Rebind) > 0 && !net.Gateway() {
+		return fmt.Errorf("rebind needs network %s", platform.NetworkGateway)
+	}
+	for i, rb := range wf.Rebind {
+		if rb == nil {
+			return fmt.Errorf("rebind %d is empty", i+1)
+		}
+		if err := rb.validate(); err != nil {
+			return fmt.Errorf("rebind %d: %w", i+1, err)
+		}
+		if hosts[rb.Host] {
+			return fmt.Errorf("two rebinds for %s", rb.Host)
+		}
+		hosts[rb.Host] = true
 	}
 	seen := map[string]bool{}
 	for _, in := range wf.Inputs {

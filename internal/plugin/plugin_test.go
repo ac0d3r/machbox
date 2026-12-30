@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"errors"
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
@@ -420,6 +421,57 @@ func TestWorkflowProxies(t *testing.T) {
 			t.Errorf("%s: parsed without error", name)
 		} else if strings.Contains(err.Error(), "sk-proj") {
 			t.Errorf("%s: error repeats the key: %v", name, err)
+		}
+	}
+}
+
+func TestWorkflowRebind(t *testing.T) {
+	manifest := func(network, rebind string) string {
+		return "manifest_version: 1\nname: p\nrequires: {os: linux}\nworkflows:\n  w:\n    network: " + network +
+			"\n    rebind: [" + rebind + "]\n    steps: [{id: a, run: [x]}]\n"
+	}
+	const answers = ", answers: [203.0.113.10, 127.0.0.1]"
+	p, err := Parse([]byte(manifest("gateway",
+		"{host: a.rebind.test"+answers+"}, {host: '*.rebind.test'"+answers+", mode: round-robin, ttl: 5}, {host: '*.test', answers: [127.0.0.1, 127.0.0.1], mode: all}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("127.0.0.1")
+	for i, want := range []gateway.Rebind{
+		{Host: "a.rebind.test", Answers: []netip.Addr{a, b}, Mode: gateway.RebindSequence},
+		{Host: "*.rebind.test", Answers: []netip.Addr{a, b}, Mode: gateway.RebindRoundRobin, TTL: 5},
+		{Host: "*.test", Answers: []netip.Addr{b, b}, Mode: gateway.RebindAll},
+	} {
+		if got := p.Workflows["w"].Rebind[i].Gateway(); !reflect.DeepEqual(*got, want) {
+			t.Errorf("rebind %d = %+v, want %+v", i, *got, want)
+		}
+	}
+
+	for name, m := range map[string]string{
+		"no network":     manifest("none", "{host: a.test"+answers+"}"),
+		"nat":            manifest("nat", "{host: a.test"+answers+"}"),
+		"empty":          manifest("gateway", "null"),
+		"no host":        manifest("gateway", "{answers: [127.0.0.1]}"),
+		"zone itself":    manifest("gateway", "{host: test"+answers+"}"),
+		"real domain":    manifest("gateway", "{host: a.example.com"+answers+"}"),
+		"upper case":     manifest("gateway", "{host: A.test"+answers+"}"),
+		"long name":      manifest("gateway", "{host: "+strings.Repeat("a.", 125)+"test"+answers+"}"),
+		"inner wildcard": manifest("gateway", "{host: 'a.*.test'"+answers+"}"),
+		"part wildcard":  manifest("gateway", "{host: 'a*.test'"+answers+"}"),
+		"twice":          manifest("gateway", "{host: a.test"+answers+"}, {host: a.test"+answers+"}"),
+		"no answers":     manifest("gateway", "{host: a.test}"),
+		"empty answers":  manifest("gateway", "{host: a.test, answers: []}"),
+		"null answer":    manifest("gateway", "{host: a.test, answers: [null]}"),
+		"many answers":   manifest("gateway", "{host: a.test, answers: ["+strings.Repeat("127.0.0.1, ", 16)+"]}"),
+		"ipv6":           manifest("gateway", "{host: a.test, answers: ['::1']}"),
+		"name":           manifest("gateway", "{host: a.test, answers: [localhost]}"),
+		"unknown mode":   manifest("gateway", "{host: a.test"+answers+", mode: fast}"),
+		"negative ttl":   manifest("gateway", "{host: a.test"+answers+", ttl: -1}"),
+		"large ttl":      manifest("gateway", "{host: a.test"+answers+", ttl: 2147483648}"),
+		"unknown field":  manifest("gateway", "{host: a.test"+answers+", hold: 1}"),
+	} {
+		if _, err := Parse([]byte(m)); err == nil {
+			t.Errorf("%s: parsed without error", name)
 		}
 	}
 }
