@@ -42,18 +42,18 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 	if opts.Capture && !opts.Boot.Network.Gateway() {
 		return nil, fmt.Errorf("--pcap needs --network %s", platform.NetworkGateway)
 	}
-	if len(wf.Proxies) > 0 {
+	if len(wf.Network.Proxies) > 0 {
 		pxs, err := proxies(wf, opts.Boot.Network, opts.AllowLocalProxy)
 		if err != nil {
 			return nil, err
 		}
 		opts.Boot.Proxies = pxs
 	}
-	if len(wf.Rebind) > 0 {
+	if len(wf.Network.Rebind) > 0 {
 		if !opts.Boot.Network.Gateway() {
 			return nil, fmt.Errorf("workflow %s has rebinds, which need --network %s", wf.Name, platform.NetworkGateway)
 		}
-		for _, rb := range wf.Rebind {
+		for _, rb := range wf.Network.Rebind {
 			opts.Boot.Rebinds = append(opts.Boot.Rebinds, rb.Gateway())
 		}
 	}
@@ -125,7 +125,7 @@ func proxies(wf *plugin.Workflow, network platform.Network, allowLocal bool) ([]
 		return nil, fmt.Errorf("workflow %s has proxies, which need --network %s", wf.Name, platform.NetworkGateway)
 	}
 	var out []*gateway.Proxy
-	for _, p := range wf.Proxies {
+	for _, p := range wf.Network.Proxies {
 		px, err := p.Gateway()
 		if err != nil {
 			return nil, fmt.Errorf("workflow %s's proxy %s: %w", wf.Name, p.Host, err)

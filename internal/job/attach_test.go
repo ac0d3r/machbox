@@ -132,7 +132,7 @@ func statuses(j *Job) string {
 // --attach=false skips attach steps; the run steps around them run.
 func TestAttachStepSkipped(t *testing.T) {
 	j, wd, c := attachJob(t, `
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:
@@ -155,7 +155,7 @@ workflows:
 // apply as to a run step, and its output is still collected.
 func TestAttachStepFails(t *testing.T) {
 	j, wd, c := attachJob(t, `
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:
@@ -197,7 +197,7 @@ func (g ttyStub) ExecTTY(context.Context, *agent.TTYRequest) (io.ReadWriteCloser
 // the job keeps the result so far.
 func TestRunEndsDuringSession(t *testing.T) {
 	j, wd, c := attachJob(t, `
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:
@@ -234,7 +234,7 @@ workflows:
 // still context.Canceled, which Boot checks.
 func TestStepErrorKeepsCause(t *testing.T) {
 	j, wd := newManifestJob(t, `
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:

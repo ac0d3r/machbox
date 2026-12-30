@@ -28,7 +28,7 @@ const (
 	ManifestName = "plugin.yml"
 	// ManifestVersion is the plugin contract (manifest schema, template
 	// variables, guest layout) this machbox implements.
-	ManifestVersion = 1
+	ManifestVersion = 2
 
 	// DefaultStepTimeout applies to steps without a timeout.
 	DefaultStepTimeout = 10 * time.Minute
@@ -57,21 +57,40 @@ type Workflow struct {
 	Inputs Inputs `yaml:"inputs"`
 	// Requires adds to the plugin's; after Parse it holds both.
 	Requires Requires `yaml:"requires"`
-	// Network is the guest network when machbox run has no --network:
-	// none (default) or a platform.NetworkModes value, canonicalized by Parse.
-	Network string `yaml:"network"`
-	// Egress is the gateway's policy, gateway.EgressNone if omitted; other
-	// networks refuse one.
-	Egress gateway.Egress `yaml:"egress"`
-	// Proxies are served to the guest, each at http://Host; they need the
-	// gateway network, with any egress.
-	Proxies []*Proxy `yaml:"proxies"`
-	// Rebind are names whose address changes from one query to the next;
-	// they need the gateway network, with any egress.
-	Rebind []*Rebind `yaml:"rebind"`
+	// Network is the guest network when machbox run has no --network.
+	Network Network `yaml:"network"`
 	// Env is set for every step; a step's own env overrides it.
 	Env   map[string]string `yaml:"env"`
 	Steps []*Step           `yaml:"steps"`
+}
+
+// Network is a workflow's guest network. All but Mode need the gateway.
+type Network struct {
+	// Mode is none (default) or a platform.NetworkModes value,
+	// canonicalized by Parse, none to "".
+	Mode string `yaml:"mode"`
+	// Egress is the gateway's policy, gateway.EgressNone if omitted.
+	Egress gateway.Egress `yaml:"egress"`
+	// Proxies are served to the guest, each at http://Host.
+	Proxies []*Proxy `yaml:"proxies"`
+	// Rebind are names whose address changes from one query to the next.
+	Rebind []*Rebind `yaml:"rebind"`
+}
+
+// UnmarshalYAML decodes a mode alone, or a mapping. Unlike a yaml.Node's
+// Decode, decode still rejects unknown fields and knows every anchor.
+func (n *Network) UnmarshalYAML(decode func(any) error) error {
+	if decode(&n.Mode) == nil {
+		return nil
+	}
+	type mapping Network
+	if err := decode((*mapping)(n)); err != nil {
+		return err
+	}
+	if n.Mode == "" {
+		return errors.New("network needs a mode")
+	}
+	return nil
 }
 
 // InputType is the kind of value an input takes.
@@ -456,6 +475,10 @@ func Load(dir string) (*Plugin, error) {
 
 // Parse decodes and validates a manifest.
 func Parse(data []byte) (*Plugin, error) {
+	// First, as another version may have other fields.
+	if err := checkManifestVersion(data); err != nil {
+		return nil, err
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	var p Plugin
@@ -468,6 +491,24 @@ func Parse(data []byte) (*Plugin, error) {
 	return &p, nil
 }
 
+func checkManifestVersion(data []byte) error {
+	var m struct {
+		Version int `yaml:"manifest_version"`
+	}
+	if err := yaml.Unmarshal(data, &m); err != nil {
+		return err
+	}
+	if m.Version == ManifestVersion {
+		return nil
+	}
+	hint := ""
+	if m.Version == 1 {
+		hint = "; since version 2, a workflow's egress and proxies go under its network, next to mode"
+	}
+	return fmt.Errorf("manifest_version %d is not supported (machbox implements manifest_version %d)%s",
+		m.Version, ManifestVersion, hint)
+}
+
 // Workflow returns the workflow called name.
 func (p *Plugin) Workflow(name string) (*Workflow, error) {
 	wf, ok := p.Workflows[name]
@@ -478,10 +519,6 @@ func (p *Plugin) Workflow(name string) (*Workflow, error) {
 }
 
 func (p *Plugin) validate() error {
-	if p.ManifestVersion != ManifestVersion {
-		return fmt.Errorf("manifest_version %d is not supported (machbox implements manifest_version %d)",
-			p.ManifestVersion, ManifestVersion)
-	}
 	if !identRe.MatchString(p.Name) {
 		return fmt.Errorf("name %q must match %s", p.Name, identRe)
 	}
@@ -507,20 +544,20 @@ func (p *Plugin) validate() error {
 	return nil
 }
 
-func (wf *Workflow) validate() error {
-	net, err := platform.ParseNetwork(wf.Network)
+func (n *Network) validate() error {
+	net, err := platform.ParseNetwork(n.Mode)
 	if err != nil {
 		return err
 	}
-	wf.Network = net.Mode
-	if wf.Egress, err = ParseEgress(net, string(wf.Egress)); err != nil {
+	n.Mode = net.Mode
+	if n.Egress, err = ParseEgress(net, string(n.Egress)); err != nil {
 		return err
 	}
-	if len(wf.Proxies) > 0 && !net.Gateway() {
+	if len(n.Proxies) > 0 && !net.Gateway() {
 		return fmt.Errorf("proxies need network %s", platform.NetworkGateway)
 	}
 	hosts := map[string]bool{}
-	for i, px := range wf.Proxies {
+	for i, px := range n.Proxies {
 		if px == nil {
 			return fmt.Errorf("proxy %d is empty", i+1)
 		}
@@ -532,10 +569,10 @@ func (wf *Workflow) validate() error {
 		}
 		hosts[px.Host] = true
 	}
-	if len(wf.Rebind) > 0 && !net.Gateway() {
+	if len(n.Rebind) > 0 && !net.Gateway() {
 		return fmt.Errorf("rebind needs network %s", platform.NetworkGateway)
 	}
-	for i, rb := range wf.Rebind {
+	for i, rb := range n.Rebind {
 		if rb == nil {
 			return fmt.Errorf("rebind %d is empty", i+1)
 		}
@@ -546,6 +583,13 @@ func (wf *Workflow) validate() error {
 			return fmt.Errorf("two rebinds for %s", rb.Host)
 		}
 		hosts[rb.Host] = true
+	}
+	return nil
+}
+
+func (wf *Workflow) validate() error {
+	if err := wf.Network.validate(); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for _, in := range wf.Inputs {

@@ -7,7 +7,7 @@
 #   machbox run --egress none testdata/plugins/demo network
 #   ANTHROPIC_API_KEY=sk-ant-... machbox run testdata/plugins/demo ai
 #   machbox run testdata/plugins/demo attach-check
-manifest_version: 1
+manifest_version: 2
 name: demo
 version: 0.1.0
 requires:
@@ -66,8 +66,9 @@ workflows:
   # What the guest reaches: compare runs with --egress none, public, all
   # (with --pcap to see the traffic). probe.jsonl has a line per URL.
   network:
-    network: gateway
-    egress: public
+    network:
+      mode: gateway
+      egress: public
     inputs:
       public:  { default: "https://example.com/", description: URL on the internet }
       private: { default: "http://192.168.1.1/", description: URL on a private network }
@@ -82,13 +83,14 @@ workflows:
   # example.com (HTTP 200), while the internet does not resolve (curl
   # exit 6). The guest sends only a placeholder key.
   ai:
-    network: gateway
-    proxies:
-      - host: machbox.internal
-        upstream: https://api.anthropic.com
-        auth: { type: anthropic, env: ANTHROPIC_API_KEY }
-      - host: example.machbox.internal
-        upstream: https://example.com
+    network:
+      mode: gateway
+      proxies:
+        - host: machbox.internal
+          upstream: https://api.anthropic.com
+          auth: { type: anthropic, env: ANTHROPIC_API_KEY }
+        - host: example.machbox.internal
+          upstream: https://example.com
     inputs:
       proxy:  { default: "http://machbox.internal/v1/models", description: URL through the proxy }
       named:  { default: "http://example.machbox.internal/", description: URL through the named proxy }
@@ -104,11 +106,12 @@ workflows:
   # workflow. The baseline needs claude pointed at http://machbox.internal
   # (see docs/environment-setup.md).
   ai-shell:
-    network: gateway
-    proxies:
-      - host: machbox.internal
-        upstream: https://api.anthropic.com
-        auth: { type: anthropic, env: ANTHROPIC_API_KEY }
+    network:
+      mode: gateway
+      proxies:
+        - host: machbox.internal
+          upstream: https://api.anthropic.com
+          auth: { type: anthropic, env: ANTHROPIC_API_KEY }
     steps:
       - id: claude
         attach: [claude]

@@ -70,9 +70,9 @@ func newRunCommand() *cobra.Command {
 			// takes the default egress.
 			fromWorkflow := !cmd.Flags().Changed("network")
 			if fromWorkflow {
-				network = wf.Network
+				network = wf.Network.Mode
 				if !cmd.Flags().Changed("egress") {
-					egress = string(wf.Egress)
+					egress = string(wf.Network.Egress)
 				}
 			}
 			if opts.Boot.Network, err = platform.ParseNetwork(network); err != nil {

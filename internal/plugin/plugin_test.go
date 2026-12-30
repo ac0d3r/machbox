@@ -13,7 +13,7 @@ import (
 )
 
 const malwareManifest = `
-manifest_version: 1
+manifest_version: 2
 name: malware
 version: 0.1.0
 requires:
@@ -86,9 +86,9 @@ func TestParseManifest(t *testing.T) {
 }
 
 func TestParseManifestErrors(t *testing.T) {
-	base := "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n"
+	base := "manifest_version: 2\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n"
 	tests := map[string]string{
-		"version":             "manifest_version: 2\nname: p\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
+		"version":             "manifest_version: 3\nname: p\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
 		"unknown field":       base + "    steps: [{id: a, run: [x], bogus: 1}]",
 		"no steps":            base + "    steps: []",
 		"nothing to run":      base + "    attach: false",
@@ -111,12 +111,12 @@ func TestParseManifestErrors(t *testing.T) {
 		"bool required":       base + "    inputs: {f: {type: boolean, required: true}}\n    steps: [{id: a, run: [x]}]",
 		"file values":         base + "    inputs: {f: {type: file, values: [a]}}\n    steps: [{id: a, run: [x]}]",
 		"value default":       base + "    inputs: {f: {values: [a, b], default: c}}\n    steps: [{id: a, run: [x]}]",
-		"bad constraint":      "manifest_version: 1\nname: p\nrequires: {os: macos, version: '14'}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
+		"bad constraint":      "manifest_version: 2\nname: p\nrequires: {os: macos, version: '14'}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
 		"bad env name":        base + "    env: {1BAD: x}\n    steps: [{id: a, run: [x]}]",
 		"bad env tmpl":        base + "    steps: [{id: a, run: [x], env: {A: '${{ inputs.nope }}'}}]",
 		"dot output":          base + "    steps: [{id: a, run: [x], output: ./.}]",
-		"bad sip":             "manifest_version: 1\nname: p\nrequires: {os: macos, sip: off}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
-		"bad feature":         "manifest_version: 1\nname: p\nrequires: {os: macos, features: [xcode]}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
+		"bad sip":             "manifest_version: 2\nname: p\nrequires: {os: macos, sip: off}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
+		"bad feature":         "manifest_version: 2\nname: p\nrequires: {os: macos, features: [xcode]}\nworkflows: {w: {steps: [{id: a, run: [x]}]}}",
 	}
 	for name, manifest := range tests {
 		if _, err := Parse([]byte(manifest)); err == nil {
@@ -205,7 +205,7 @@ func TestRequires(t *testing.T) {
 
 func TestWorkflowRequires(t *testing.T) {
 	p, err := Parse([]byte(`
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos, version: ">=14", features: [clt]}
 workflows:
@@ -234,7 +234,7 @@ workflows:
 
 func TestStepEnviron(t *testing.T) {
 	p, err := Parse([]byte(`
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:
@@ -268,7 +268,7 @@ workflows:
 
 func TestInputTypes(t *testing.T) {
 	p, err := Parse([]byte(`
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:
@@ -318,33 +318,39 @@ workflows:
 
 func TestWorkflowNetwork(t *testing.T) {
 	manifest := func(network string) string {
-		return "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n" + network + "    steps: [{id: a, run: [x]}]\n"
+		return "manifest_version: 2\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n" + network + "    steps: [{id: a, run: [x]}]\n"
 	}
 	for in, want := range map[string]struct {
 		network string
 		egress  gateway.Egress
 	}{
-		"":                       {"", ""},
-		"    network: none\n":    {"", ""},
-		"    network: NAT\n":     {"nat", ""},
-		"    network: gateway\n": {"gateway", gateway.EgressNone},
-		"    network: gateway\n    egress: Public\n": {"gateway", gateway.EgressPublic},
-		"    network: gateway\n    egress: all\n":    {"gateway", gateway.EgressAll},
+		"":                               {"", ""},
+		"    network: none\n":            {"", ""},
+		"    network: NAT\n":             {"nat", ""},
+		"    network: gateway\n":         {"gateway", gateway.EgressNone},
+		"    network: {mode: none}\n":    {"", ""},
+		"    network: {mode: Gateway}\n": {"gateway", gateway.EgressNone},
+		"    network: {mode: gateway, egress: Public}\n": {"gateway", gateway.EgressPublic},
+		"    network: {mode: gateway, egress: all}\n":    {"gateway", gateway.EgressAll},
 	} {
 		p, err := Parse([]byte(manifest(in)))
 		if err != nil {
 			t.Fatalf("%q: %v", in, err)
 		}
-		if wf := p.Workflows["w"]; wf.Network != want.network || wf.Egress != want.egress {
-			t.Errorf("%q: network %q egress %q, want %q %q", in, wf.Network, wf.Egress, want.network, want.egress)
+		if wf := p.Workflows["w"]; wf.Network.Mode != want.network || wf.Network.Egress != want.egress {
+			t.Errorf("%q: network %q egress %q, want %q %q", in, wf.Network.Mode, wf.Network.Egress, want.network, want.egress)
 		}
 	}
 	for _, in := range []string{
 		"    network: internet\n",
 		"    network: gateway-public\n",
-		"    network: gateway\n    egress: lan\n",
-		"    network: nat\n    egress: public\n",
-		"    egress: none\n",
+		"    network: [gateway]\n",
+		"    network: {}\n",
+		"    network: {egress: none}\n",
+		"    network: {mode: gateway, egress: lan}\n",
+		"    network: {mode: nat, egress: public}\n",
+		"    network: {mode: gateway, egres: public}\n",
+		"    network: gateway\n    egress: public\n", // as in version 1
 	} {
 		if _, err := Parse([]byte(manifest(in))); err == nil {
 			t.Errorf("%q accepted", in)
@@ -352,10 +358,41 @@ func TestWorkflowNetwork(t *testing.T) {
 	}
 }
 
+// Anchors work across the network of several workflows.
+func TestNetworkAnchor(t *testing.T) {
+	p, err := Parse([]byte(`
+manifest_version: 2
+name: p
+requires: {os: macos}
+workflows:
+  a:
+    network: {mode: gateway, proxies: &px [{host: machbox.internal, upstream: "https://api.example.com"}]}
+    steps: [{id: a, run: [x]}]
+  b:
+    network: {mode: gateway, proxies: *px}
+    steps: [{id: a, run: [x]}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pxs := p.Workflows["b"].Network.Proxies; len(pxs) != 1 || pxs[0].Host != "machbox.internal" {
+		t.Errorf("proxies = %+v", pxs)
+	}
+}
+
+// A manifest for version 1 is told what moved, not of an unknown field.
+func TestOldManifest(t *testing.T) {
+	_, err := Parse([]byte("manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n" +
+		"    network: gateway\n    egress: public\n    steps: [{id: a, run: [x]}]\n"))
+	if err == nil || !strings.Contains(err.Error(), "under its network") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestWorkflowProxies(t *testing.T) {
 	manifest := func(network string, proxies ...string) string {
-		return "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    network: " + network +
-			"\n    proxies: [" + strings.Join(proxies, ", ") + "]\n    steps: [{id: a, run: [x]}]\n"
+		return "manifest_version: 2\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    network:\n      mode: " + network +
+			"\n      proxies: [" + strings.Join(proxies, ", ") + "]\n    steps: [{id: a, run: [x]}]\n"
 	}
 	p, err := Parse([]byte(manifest("gateway",
 		"{host: machbox.internal, upstream: 'https://api.anthropic.com', auth: {type: anthropic, env: ANTHROPIC_API_KEY}}",
@@ -364,7 +401,7 @@ func TestWorkflowProxies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pxs := p.Workflows["w"].Proxies
+	pxs := p.Workflows["w"].Network.Proxies
 	if len(pxs) != 2 || pxs[0].Host != "machbox.internal" || *pxs[0].Auth != (Auth{Type: gateway.AuthAnthropic, Env: "ANTHROPIC_API_KEY"}) ||
 		pxs[1].Host != "gh.machbox.internal" || *pxs[1].Auth != (Auth{Header: "Authorization", Prefix: "token ", Env: "GH_TOKEN"}) {
 		t.Errorf("proxies = %+v %+v", pxs[0], pxs[1])
@@ -413,7 +450,7 @@ func TestWorkflowProxies(t *testing.T) {
 		"prefix crlf":    manifest("gateway", px("machbox.internal", https+", auth: {header: X-Key, prefix: \"a\\r\\nB: \", env: K}")),
 		"bad query":      manifest("gateway", px("machbox.internal", https+", auth: {query: 'a&b', env: K}")),
 		"unknown field":  manifest("gateway", px("machbox.internal", https+", key: K")),
-		"ai_proxy": "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    network: gateway\n" +
+		"ai_proxy": "manifest_version: 2\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    network: gateway\n" +
 			"    ai_proxy: {upstream: 'https://api.openai.com'}\n    steps: [{id: a, run: [x]}]\n",
 	} {
 		_, err := Parse([]byte(m))
@@ -427,8 +464,8 @@ func TestWorkflowProxies(t *testing.T) {
 
 func TestWorkflowRebind(t *testing.T) {
 	manifest := func(network, rebind string) string {
-		return "manifest_version: 1\nname: p\nrequires: {os: linux}\nworkflows:\n  w:\n    network: " + network +
-			"\n    rebind: [" + rebind + "]\n    steps: [{id: a, run: [x]}]\n"
+		return "manifest_version: 2\nname: p\nrequires: {os: linux}\nworkflows:\n  w:\n    network:\n      mode: " + network +
+			"\n      rebind: [" + rebind + "]\n    steps: [{id: a, run: [x]}]\n"
 	}
 	const answers = ", answers: [203.0.113.10, 127.0.0.1]"
 	p, err := Parse([]byte(manifest("gateway",
@@ -442,7 +479,7 @@ func TestWorkflowRebind(t *testing.T) {
 		{Host: "*.rebind.test", Answers: []netip.Addr{a, b}, Mode: gateway.RebindRoundRobin, TTL: 5},
 		{Host: "*.test", Answers: []netip.Addr{b, b}, Mode: gateway.RebindAll},
 	} {
-		if got := p.Workflows["w"].Rebind[i].Gateway(); !reflect.DeepEqual(*got, want) {
+		if got := p.Workflows["w"].Network.Rebind[i].Gateway(); !reflect.DeepEqual(*got, want) {
 			t.Errorf("rebind %d = %+v, want %+v", i, *got, want)
 		}
 	}
@@ -512,7 +549,7 @@ func TestProxyGateway(t *testing.T) {
 
 func TestStepAttach(t *testing.T) {
 	manifest := func(step string) string {
-		return "manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    steps:\n      - " + step + "\n"
+		return "manifest_version: 2\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    steps:\n      - " + step + "\n"
 	}
 	for in, want := range map[string]Attach{
 		"{id: a, run: [x]}":                                           {},
@@ -565,7 +602,7 @@ func TestStepAttach(t *testing.T) {
 
 // A workflow needs steps.
 func TestWorkflowNeedsSteps(t *testing.T) {
-	if _, err := Parse([]byte("manifest_version: 1\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    steps: []\n")); err == nil {
+	if _, err := Parse([]byte("manifest_version: 2\nname: p\nrequires: {os: macos}\nworkflows:\n  w:\n    steps: []\n")); err == nil {
 		t.Error("a workflow without steps accepted")
 	}
 }
@@ -607,7 +644,7 @@ func TestRequiresOS(t *testing.T) {
 	if (Requires{OS: platform.GuestMacOS, Version: ">=13"}).Check(platform.GuestLinux, "26.04", "7.0.0-14-generic", nil) == nil {
 		t.Error("Linux accepted for a macOS version")
 	}
-	if _, err := Parse([]byte("manifest_version: 1\nname: p\nworkflows: {a: {steps: [{id: s, run: [x]}]}}\n")); err == nil || !strings.Contains(err.Error(), "os is required") {
+	if _, err := Parse([]byte("manifest_version: 2\nname: p\nworkflows: {a: {steps: [{id: s, run: [x]}]}}\n")); err == nil || !strings.Contains(err.Error(), "os is required") {
 		t.Errorf("without os: err = %v", err)
 	}
 	for _, r := range []string{"{os: plan9}", "{os: linux, sip: disabled}", "{os: linux, version: '>=14'}", "{os: linux, kernel: '6'}"} {
@@ -615,7 +652,7 @@ func TestRequiresOS(t *testing.T) {
 			"requires: " + r + "\nworkflows: {a: {steps: [{id: s, run: [x]}]}}\n",
 			"requires: {os: linux}\nworkflows: {a: {requires: " + strings.Replace(r, "os: linux, ", "", 1) + ", steps: [{id: s, run: [x]}]}}\n",
 		} {
-			if _, err := Parse([]byte("manifest_version: 1\nname: p\n" + m)); err == nil {
+			if _, err := Parse([]byte("manifest_version: 2\nname: p\n" + m)); err == nil {
 				t.Errorf("accepted:\n%s", m)
 			}
 		}
@@ -624,7 +661,7 @@ func TestRequiresOS(t *testing.T) {
 
 func TestRequiresKernel(t *testing.T) {
 	p, err := Parse([]byte(`
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: linux, kernel: ">=6.8"}
 workflows:
@@ -645,7 +682,7 @@ workflows:
 		}
 	}
 	// The system may also be named by the workflow alone.
-	if _, err := Parse([]byte("manifest_version: 1\nname: p\nrequires: {kernel: '>=6'}\nworkflows: {a: {requires: {os: linux}, steps: [{id: s, run: [x]}]}}\n")); err != nil {
+	if _, err := Parse([]byte("manifest_version: 2\nname: p\nrequires: {kernel: '>=6'}\nworkflows: {a: {requires: {os: linux}, steps: [{id: s, run: [x]}]}}\n")); err != nil {
 		t.Error(err)
 	}
 	if (Requires{OS: platform.GuestMacOS, Kernel: ">=6"}).validate() == nil {
