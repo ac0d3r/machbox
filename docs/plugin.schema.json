@@ -32,6 +32,38 @@
     }
   },
   "definitions": {
+    "rebind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "answers"],
+      "properties": {
+        "host": {
+          "description": "A name in .test, in lower case, or *.<name> for every name below that one, each counting its own queries (quote it: * is special in YAML). An exact name goes before a wildcard, a longer wildcard before a shorter one; one rebind per host.",
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^(\\*\\.test|(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+test)$"
+        },
+        "answers": {
+          "description": "The IPv4 addresses host resolves to; one may come more than once. The egress policy still decides whether the guest reaches them.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 15,
+          "items": { "type": "string", "format": "ipv4" }
+        },
+        "mode": {
+          "description": "Which answer a query for an IPv4 address gets. sequence: the next one, then the last for good; round-robin: the next one, over and over; random: any one; all: all of them at once.",
+          "enum": ["sequence", "round-robin", "random", "all"],
+          "default": "sequence"
+        },
+        "ttl": {
+          "description": "Seconds the guest may cache an answer, before it asks for the next.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      }
+    },
     "proxy": {
       "type": "object",
       "additionalProperties": false,
@@ -158,6 +190,11 @@
           "description": "HTTP proxies served to the guest on the gateway's port 80, each at http://<host> (needs network gateway, with any egress): the guest reaches an API's upstream through the host, which adds the key, so the guest never holds it.",
           "type": "array",
           "items": { "$ref": "#/definitions/proxy" }
+        },
+        "rebind": {
+          "description": "Names in .test whose address changes from one DNS query to the next, for DNS rebinding (needs network gateway, with any egress). Other .test names then do not exist.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/rebind" }
         },
         "env": { "$ref": "#/definitions/env" },
         "steps": {

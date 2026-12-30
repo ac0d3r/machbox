@@ -1,0 +1,33 @@
+#!/bin/sh
+# rebind <url>: ask for the same URL until its name moves from the attacker's
+# server, on 127.0.0.2, to the victim's, on 127.0.0.1. Needs python3.
+i=0 # DHCP may still be running
+until ip -4 route | grep -q ^default || [ $i -ge 20 ]; do i=$((i + 1)); sleep 1; done
+serve() { # serve <address> <name>
+	mkdir -p "$2" && echo "$2" >"$2/index.html"
+	python3 -m http.server --bind "$1" --directory "$2" 8080 >/dev/null 2>&1 &
+	pids="$pids $!"
+}
+serve 127.0.0.2 attacker
+serve 127.0.0.1 victim
+trap 'kill $pids' EXIT
+# By address: a request by name would use up an answer.
+for ip in 127.0.0.2 127.0.0.1; do
+	i=0
+	until curl -s -o /dev/null -m 2 "http://$ip:8080/"; do
+		i=$((i + 1))
+		[ $i -lt 20 ] || { echo "no server on $ip"; exit 1; }
+		sleep 1
+	done
+done
+
+last= i=0
+while [ $i -lt 30 ]; do
+	now=$(curl -s -m 5 "$1")
+	[ "$now" = "$last" ] || echo "after ${i}s: ${now:-no answer}"
+	[ "$last" = attacker ] && [ "$now" = victim ] && exit 0
+	last=$now i=$((i + 1))
+	sleep 1
+done
+echo "never rebound"
+exit 1

@@ -2,11 +2,20 @@ name: Build on Linux
 
 # Makes what `make build` makes, and the releases: GitHub's macOS runners can
 # be hours away. Keep it in step with the Makefiles. build.yml does the same
-# on macOS, by hand.
+# on macOS, by hand. Pull requests run it for what lint-go.yml does not build:
+# the guest images.
 on:
   push:
     tags:
       - 'v*'
+  pull_request:
+    paths:
+      - "guest-agent/**"
+      - "Makefile"
+      - "entitlements.plist"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/build-linux.yml"
   workflow_dispatch:
 
 permissions:
@@ -14,7 +23,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

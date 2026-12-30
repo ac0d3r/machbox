@@ -12,7 +12,10 @@ before changing the plugin contract.
   with the entitlements it needs.
 - Go tests and lint run without the guest image; give the embed directory a
   placeholder first, as CI does (see `.github/workflows/`). CI is
-  path-filtered; run tests and lint locally for what you change.
+  path-filtered and runs on Linux, as macOS runners can be hours away: it skips
+  the tests that need a Mac (`guest-agent/macos` and, in `internal`,
+  `baseline`, `guest/linux`, `guest/macos`, `job`, `run`). Run lint and
+  `go test -race ./...` on a Mac before a merge.
 - Changes that only a real guest shows (boot, the agent, the gateway, attach)
   need a run against a baseline: the demo plugins in `testdata/` have workflows
   for that.

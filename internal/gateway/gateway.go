@@ -62,6 +62,8 @@ type Options struct {
 	Egress Egress
 	// Proxies are served on the gateway's port 80, each at http://Host.
 	Proxies []*Proxy
+	// Rebinds are names the gateway answers itself, changing their address.
+	Rebinds []*Rebind
 }
 
 // Start creates the gateway.
@@ -121,6 +123,10 @@ func Start(opts Options) (_ *Gateway, err error) {
 		}
 		g.proxy = serveProxies(l, opts.Proxies)
 	}
+	var rebinds *rebinder
+	if len(opts.Rebinds) > 0 {
+		rebinds = newRebinder(opts.Rebinds)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	g.stopSwitch, g.switchDone = cancel, make(chan struct{})
 	go func() {
@@ -130,8 +136,8 @@ func Start(opts Options) (_ *Gateway, err error) {
 			logrus.Warnf("network gateway: %v", err)
 		}
 	}()
-	g.wg.Go(func() { g.forward(g.guest, g.relay, p) })
-	g.wg.Go(func() { g.forward(g.relay, g.guest, nil) })
+	g.wg.Go(func() { g.forward(g.guest, g.relay, p, rebinds) })
+	g.wg.Go(func() { g.forward(g.relay, g.guest, nil, nil) })
 	return g, nil
 }
 
@@ -147,6 +153,11 @@ func dnsZones(opts Options) []types.Zone {
 		}
 		zones = append(zones, types.Zone{Name: zone + ".", Records: records, Protected: true})
 	}
+	if len(opts.Rebinds) > 0 {
+		// The rebinder answers its names before they get here; others in
+		// the zone fail, not reach the host's resolver.
+		zones = append(zones, types.Zone{Name: RebindDomain + ".", Protected: true})
+	}
 	if opts.Egress == EgressNone {
 		// Matches every other name, without records: no query reaches the
 		// host's resolver, a way out (DNS tunnelling).
@@ -156,9 +167,15 @@ func dnsZones(opts Options) []types.Zone {
 }
 
 // forward copies frames from src to dst until src is closed. Frames from
-// the guest go through p; refused ones are only captured.
-func (g *Gateway) forward(src, dst net.Conn, p *policy) {
+// the guest go through p; refused ones are only captured. Queries that
+// rebinds, if not nil, answers go no further.
+func (g *Gateway) forward(src, dst net.Conn, p *policy, rebinds *rebinder) {
 	out, err := dst.(syscall.Conn).SyscallConn()
+	if err != nil {
+		logrus.Warnf("network gateway: %v", err)
+		return
+	}
+	back, err := src.(syscall.Conn).SyscallConn()
 	if err != nil {
 		logrus.Warnf("network gateway: %v", err)
 		return
@@ -189,15 +206,26 @@ func (g *Gateway) forward(src, dst net.Conn, p *policy) {
 				}
 				continue
 			}
+			if rebinds != nil {
+				if reply := rebinds.answer(frame); reply != nil {
+					g.pcap.write(reply)
+					send(back, reply)
+					continue
+				}
+			}
 		}
-		// A full receiver drops the frame, like a busy link. Not dst.Write:
-		// on Linux it waits for room, so a guest that stops reading would
-		// block the gateway, and Close with it.
-		_ = out.Write(func(fd uintptr) bool {
-			_, _ = unix.Write(int(fd), frame) // #nosec G115 -- a file descriptor
-			return true
-		})
+		send(out, frame)
 	}
+}
+
+// send writes frame to one end of a link. A full receiver drops the frame,
+// like a busy link. Not net.Conn's Write: on Linux it waits for room, so a
+// guest that stops reading would block the gateway, and Close with it.
+func send(c syscall.RawConn, frame []byte) {
+	_ = c.Write(func(fd uintptr) bool {
+		_, _ = unix.Write(int(fd), frame) // #nosec G115 -- a file descriptor
+		return true
+	})
 }
 
 // VMFile returns the VM end of the link, for platform.Network.File. It stays

@@ -26,6 +26,8 @@ type BootOptions struct {
 	Egress gateway.Egress
 	// Proxies are served by a gateway network.
 	Proxies []*gateway.Proxy
+	// Rebinds are names a gateway network's DNS answers.
+	Rebinds []*gateway.Rebind
 	// GUI shows the VM window. Boot must then be called on the main thread.
 	GUI bool
 }
@@ -124,6 +126,7 @@ func startNetwork(opts BootOptions) (_ platform.Network, stop func(), err error)
 		Capture: opts.Capture,
 		Egress:  opts.Egress,
 		Proxies: opts.Proxies,
+		Rebinds: opts.Rebinds,
 	})
 	if err != nil {
 		return n, nil, fmt.Errorf("start network gateway: %w", err)

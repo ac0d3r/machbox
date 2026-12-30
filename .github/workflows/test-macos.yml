@@ -1,0 +1,28 @@
+name: Test on macOS
+
+# All the tests, with those Linux cannot run (lint-go.yml has the others). Run
+# by hand: a macOS runner can be hours away, and a job that gets none fails.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Prepare embed
+        run: |
+          mkdir -p internal/assets/data/ && touch internal/assets/data/placeholder
+
+      - name: Test machbox
+        run: go test -race ./...

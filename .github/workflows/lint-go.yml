@@ -58,8 +58,8 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
 
-  # What does not need macOS, whose runners are scarce: a quick first answer,
-  # and the gateway on Linux, where a full socket blocks instead of dropping.
+  # The tests that need no Mac; test-macos.yml has the others. The gateway's
+  # matter here: on Linux a full socket blocks instead of dropping.
   portable:
     name: portable
     needs: changes
@@ -80,7 +80,7 @@ jobs:
       - name: go.mod is tidy
         run: go mod tidy -diff
 
-      # The macOS job does not see the files only Linux builds.
+      # The darwin job does not see the files only Linux builds.
       - name: golangci-lint the guest agent for Linux
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -91,17 +91,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: >
           go test -race
-          ./guest-agent/linux ./guest-agent/server ./guest-agent/vsock ./internal/agent
-          ./internal/assets ./internal/gateway
-          ./internal/guest/macos/flow ./internal/sanitize
+          ./guest-agent/linux ./guest-agent/server ./guest-agent/vsock
+          ./internal/agent ./internal/assets ./internal/gateway
+          ./internal/guest/macos/flow ./internal/plugin ./internal/sanitize ./internal/terminal
 
-  # One job for all: each would wait for a macOS runner of its own.
-  macos:
-    name: build, lint and test
+  # machbox itself, cross-compiled for macOS. build-linux.yml builds the guest
+  # images it embeds, when they change.
+  darwin:
+    name: lint and build for macOS
     needs: changes
     if: needs.changes.outputs.tested != 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -109,25 +110,35 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Also builds the guest image the binary embeds, which nothing else
-      # checks before a release.
-      - name: Build machbox
-        run: make build
+      # As in build-linux.yml.
+      - name: Set up the macOS toolchain
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@0e217dab9b4aa8656b2f12c4d65c9d89686805cb # v1.3.0
+        with:
+          accept-apple-sdk-license: "true"
 
+      - name: Prepare embed
+        run: |
+          mkdir -p internal/assets/data/ && touch internal/assets/data/placeholder
+
+      - name: Build machbox
+        run: macos-go-arm64 build -o "$RUNNER_TEMP/machbox" .
+
+      # In the environment macos-go-arm64 gives go. Also reports tests that do
+      # not compile, those that need a Mac included.
       - name: golangci-lint
-        if: ${{ !cancelled() && hashFiles('internal/assets/data/*') != '' }}
+        if: ${{ !cancelled() }}
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "1"
+          CC: macos-arm64-clang
         with:
           version: v2.15.0
 
-      - name: Test machbox
-        # Also when lint fails, but not without the image to embed.
-        if: ${{ !cancelled() && hashFiles('internal/assets/data/*') != '' }}
-        run: go test -race ./...
-
   passed:
     name: passed
-    needs: [changes, portable, macos]
+    needs: [changes, portable, darwin]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
