@@ -14,9 +14,9 @@ before changing the plugin contract.
   placeholder first, as CI does (see `.github/workflows/`). CI is
   path-filtered; run tests and lint locally for what you change.
 - Pull requests are checked on Linux only: macOS runners can be hours away.
-  The tests of the packages that need a Mac (`baseline`, `guest/linux`,
-  `guest/macos`, `job`, `run`) run in CI after the merge, so run
-  `go test -race ./...` on a Mac before it.
+  The tests of the packages that need a Mac (`guest-agent/macos` and, in
+  `internal`, `baseline`, `guest/linux`, `guest/macos`, `job`, `run`) run in
+  CI after the merge, so run `go test -race ./...` on a Mac before it.
 - Changes that only a real guest shows (boot, the agent, the gateway, attach)
   need a run against a baseline: the demo plugins in `testdata/` have workflows
   for that.

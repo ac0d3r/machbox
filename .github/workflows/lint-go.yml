@@ -92,7 +92,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: >
           go test -race
-          ./guest-agent/linux ./guest-agent/macos ./guest-agent/server ./guest-agent/vsock
+          ./guest-agent/linux ./guest-agent/server ./guest-agent/vsock
           ./internal/agent ./internal/assets ./internal/gateway
           ./internal/guest/macos/flow ./internal/plugin ./internal/sanitize ./internal/terminal
 
@@ -124,7 +124,8 @@ jobs:
       - name: Build machbox
         run: macos-go-arm64 build -o "$RUNNER_TEMP/machbox" .
 
-      # The environment macos-go-arm64 sets for go: cgo needs the SDK.
+      # The environment macos-go-arm64 sets for go: cgo needs the SDK. Also
+      # reports tests that do not compile, those only macOS runs included.
       - name: golangci-lint
         if: ${{ !cancelled() }}
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -137,12 +138,6 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "13.0"
         with:
           version: v2.15.0
-
-      - name: Compile the tests only macOS runs
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/tests"
-          macos-go-arm64 test -c -o "$RUNNER_TEMP/tests/" ./internal/...
 
   passed:
     name: passed
