@@ -59,7 +59,7 @@ jobs:
           lookup-only: true
 
   # Nothing here waits for a macOS runner, which can take hours. The tests of
-  # the packages that need one run in test-macos.yml, after the merge. Also the
+  # the packages that need one are in test-macos.yml, run by hand. Also the
   # gateway on Linux, where a full socket blocks instead of dropping.
   portable:
     name: portable

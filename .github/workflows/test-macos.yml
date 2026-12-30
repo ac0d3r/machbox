@@ -1,24 +1,13 @@
 name: Test on macOS
 
-# All the tests, with those Linux cannot run (lint-go.yml has the others).
-# Not for pull requests: a macOS runner can be hours away, and a job that gets
-# none fails. Then run it again, by hand.
+# All the tests, with those Linux cannot run (lint-go.yml has the others). Run
+# by hand: a macOS runner can be hours away, and a job that gets none fails.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "**/*.go"
-      - "testdata/**"
-      - "go.mod"
-      - "go.sum"
-      - ".github/workflows/test-macos.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Only the latest main matters: a newer push replaces one still waiting.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
