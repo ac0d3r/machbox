@@ -4,7 +4,7 @@
 #   machbox run testdata/plugins/demo-linux network
 #   machbox run testdata/plugins/demo-linux rebind
 #   machbox run testdata/plugins/demo-linux attach-check ./sample
-manifest_version: 1
+manifest_version: 2
 name: demo-linux
 version: 0.1.0
 requires: { os: linux }
@@ -22,8 +22,9 @@ workflows:
 
   # What the guest reaches: the first URL only.
   network:
-    network: gateway
-    egress: public
+    network:
+      mode: gateway
+      egress: public
     steps:
       - id: probe
         run: [tools/probe, "https://example.com/", "http://192.168.1.1/"]
@@ -32,9 +33,10 @@ workflows:
   # DNS rebinding: one URL reaches the attacker's server, then the victim's.
   # Both run in the guest, so no egress is needed.
   rebind:
-    network: gateway
-    rebind:
-      - { host: a.rebind.test, answers: [127.0.0.2, 127.0.0.1] }
+    network:
+      mode: gateway
+      rebind:
+        - { host: a.rebind.test, answers: [127.0.0.2, 127.0.0.1] }
     steps:
       - id: rebind
         run: [tools/rebind, "http://a.rebind.test:8080/"]

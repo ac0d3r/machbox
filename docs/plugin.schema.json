@@ -19,7 +19,7 @@
   "properties": {
     "manifest_version": {
       "description": "Plugin contract version implemented by machbox.",
-      "const": 1
+      "const": 2
     },
     "name": { "$ref": "#/definitions/ident" },
     "version": { "type": "string" },
@@ -32,6 +32,36 @@
     }
   },
   "definitions": {
+    "networkMode": { "enum": ["none", "nat", "gateway"], "default": "none" },
+    "network": {
+      "description": "Guest network when machbox run has no --network: a mode, or a mapping to set more.",
+      "anyOf": [
+        { "$ref": "#/definitions/networkMode" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {
+            "mode": { "$ref": "#/definitions/networkMode" },
+            "egress": {
+              "description": "With mode gateway only: what the guest reaches. none: only the gateway's DHCP, DNS (answering only its own names) and proxies; public: public addresses; all: whatever the host can, but the host itself.",
+              "enum": ["none", "public", "all"],
+              "default": "none"
+            },
+            "proxies": {
+              "description": "HTTP proxies served to the guest on the gateway's port 80, each at http://<host> (needs mode gateway, with any egress): the guest reaches an API's upstream through the host, which adds the key, so the guest never holds it.",
+              "type": "array",
+              "items": { "$ref": "#/definitions/proxy" }
+            },
+            "rebind": {
+              "description": "Names in .test whose address changes from one DNS query to the next, for DNS rebinding (needs mode gateway, with any egress). Other .test names then do not exist.",
+              "type": "array",
+              "items": { "$ref": "#/definitions/rebind" }
+            }
+          }
+        }
+      ]
+    },
     "rebind": {
       "type": "object",
       "additionalProperties": false,
@@ -176,26 +206,7 @@
           "additionalProperties": { "$ref": "#/definitions/input" }
         },
         "requires": { "$ref": "#/definitions/requires" },
-        "network": {
-          "description": "Guest network when machbox run has no --network.",
-          "enum": ["none", "nat", "gateway"],
-          "default": "none"
-        },
-        "egress": {
-          "description": "With network gateway only: what the guest reaches. none: only the gateway's DHCP, DNS (answering only its own names) and proxies; public: public addresses; all: whatever the host can, but the host itself.",
-          "enum": ["none", "public", "all"],
-          "default": "none"
-        },
-        "proxies": {
-          "description": "HTTP proxies served to the guest on the gateway's port 80, each at http://<host> (needs network gateway, with any egress): the guest reaches an API's upstream through the host, which adds the key, so the guest never holds it.",
-          "type": "array",
-          "items": { "$ref": "#/definitions/proxy" }
-        },
-        "rebind": {
-          "description": "Names in .test whose address changes from one DNS query to the next, for DNS rebinding (needs network gateway, with any egress). Other .test names then do not exist.",
-          "type": "array",
-          "items": { "$ref": "#/definitions/rebind" }
-        },
+        "network": { "$ref": "#/definitions/network" },
         "env": { "$ref": "#/definitions/env" },
         "steps": {
           "type": "array",

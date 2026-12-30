@@ -12,7 +12,7 @@ curl -fL https://github.com/user/machbox-plugin/releases/latest/download/machbox
 
 To update a plugin, replace its directory with a newer release; to remove it, delete the directory.
 
-**Only run plugins you trust**: machbox does not check where one came from. Read its `plugin.yml` first, above all `network`, `egress` and [`proxies`](#proxies), which decide what the guest reaches and which host variables go where.
+**Only run plugins you trust**: machbox does not check where one came from. Read its `plugin.yml` first, above all each workflow's [`network`](#network), which decides what the guest reaches and which host variables go where.
 
 ## Run
 
@@ -55,7 +55,7 @@ The job directory, `~/.machbox/jobs/<id>/`, is printed when the job ends:
 A plugin is a directory with a `plugin.yml` and the tools its workflows run in the guest. Working examples: `testdata/plugins/demo` and, for Linux, `demo-linux`.
 
 ```yaml
-manifest_version: 1
+manifest_version: 2
 name: demo
 version: 0.1.0
 requires:                   # which baselines fit
@@ -117,6 +117,22 @@ workflows:
 - Closing the VM window or the terminal ends the job too, keeping the results so far.
 - Without a terminal, attach steps are skipped; a workflow of nothing else is refused.
 
+### Network
+
+`network` is the guest's [network](./architecture.md#network) when `machbox run` has no `--network`: a mode, `none` (default), `nat` or `gateway`, or a mapping to set more. The rest needs `mode: gateway`:
+
+```yaml
+workflows:
+  fetch:
+    network:
+      mode: gateway
+      egress: public        # none (default) | public | all
+      # proxies: [...]      # APIs whose key stays on the host
+      # rebind: [...]       # names whose address changes
+```
+
+In `manifest_version: 1`, which machbox no longer accepts, `egress` and `proxies` were next to `network`, not under it.
+
 ### Proxies
 
 `proxies` let the guest use an API whose key stays on the host ([how it works](./architecture.md#proxies)):
@@ -124,14 +140,15 @@ workflows:
 ```yaml
 workflows:
   explore:
-    network: gateway
-    proxies:
-      - host: machbox.internal                # the name the guest uses
-        upstream: https://api.anthropic.com   # the request's path is appended
-        auth: { type: anthropic, env: ANTHROPIC_API_KEY }
-      - host: vt.machbox.internal
-        upstream: https://www.virustotal.com/api/v3
-        auth: { header: x-apikey, env: VT_API_KEY }
+    network:
+      mode: gateway
+      proxies:
+        - host: machbox.internal                # the name the guest uses
+          upstream: https://api.anthropic.com   # the request's path is appended
+          auth: { type: anthropic, env: ANTHROPIC_API_KEY }
+        - host: vt.machbox.internal
+          upstream: https://www.virustotal.com/api/v3
+          auth: { header: x-apikey, env: VT_API_KEY }
     steps:
       - id: claude
         attach: [claude]
@@ -147,7 +164,7 @@ workflows:
 | `header: <name>`, `prefix` optional | `<name>: <prefix><key>` |
 | `query: <name>` | `<name>=<key>` in the query |
 
-- They need `network: gateway`, with any `egress`.
+- They need `mode: gateway`, with any `egress`.
 - `host` is `machbox.internal` or `<name>.machbox.internal`. The guest uses `http`, and its clients must be pointed there, in the baseline ([AI Agents](./environment-setup.md#ai-agents)) or with a step's `env`.
 - `upstream` must be `https` with `auth`, unless it is on the host. Redirects are not followed.
 - Only API keys work, not subscription logins such as Claude Pro or ChatGPT.
@@ -160,12 +177,13 @@ workflows:
 ```yaml
 workflows:
   rebind:
-    network: gateway
-    rebind:
-      - host: a.rebind.test                  # a name in .test, or "*.rebind.test"
-        answers: [203.0.113.10, 127.0.0.1]   # the attacker's server, then the target: here, the guest itself
-        mode: sequence                       # the default
-        ttl: 0                               # seconds; the default
+    network:
+      mode: gateway
+      rebind:
+        - host: a.rebind.test                  # a name in .test, or "*.rebind.test"
+          answers: [203.0.113.10, 127.0.0.1]   # the attacker's server, then the target: here, the guest itself
+          mode: sequence                       # the default
+          ttl: 0                               # seconds; the default
     steps:
       - id: attack
         run: [tools/attack, "http://a.rebind.test:8080/"]
@@ -178,7 +196,7 @@ workflows:
 | `random` | A or B |
 | `all` | A and B, each time |
 
-- It needs `network: gateway`, with any `egress`, which must let the guest reach the `answers`; its own addresses, such as `127.0.0.1`, always work.
+- It needs `mode: gateway`, with any `egress`, which must let the guest reach the `answers`; its own addresses, such as `127.0.0.1`, always work.
 - **Queries**: only those for IPv4 addresses count, and one a resolver sends again counts once. A client may still make more than expected: repeat an address, `[A, A, B]`, to give it more than one.
 - **Wildcards**: with `"*.rebind.test"` (in quotes), each name below `rebind.test` counts its own queries, so a new name starts over.
 - **Caches** can keep an address for longer than its `ttl`: macOS 15 keeps one for about 15 seconds, even with `ttl: 0`. Keep trying, or clear the cache in a step with `killall -HUP mDNSResponder`; browsers have their own. A client may also keep using an open connection: have the server close it.

@@ -93,15 +93,15 @@ func TestDemoPluginNetworkManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wf := p.Workflows["network"]; wf.Network != "gateway" || wf.Egress != gateway.EgressPublic || wf.Proxies != nil {
-		t.Errorf("network: %s egress %s, proxies %v", wf.Network, wf.Egress, wf.Proxies)
+	if wf := p.Workflows["network"]; wf.Network.Mode != "gateway" || wf.Network.Egress != gateway.EgressPublic || wf.Network.Proxies != nil {
+		t.Errorf("network: %s egress %s, proxies %v", wf.Network.Mode, wf.Network.Egress, wf.Network.Proxies)
 	}
 	for name, n := range map[string]int{"ai": 2, "ai-shell": 1} {
 		wf := p.Workflows[name]
-		if wf.Network != "gateway" || wf.Egress != gateway.EgressNone || len(wf.Proxies) != n ||
-			wf.Proxies[0].Host != gateway.ProxyDomain || wf.Proxies[0].Auth == nil ||
-			wf.Proxies[0].Auth.Type != gateway.AuthAnthropic || wf.Proxies[0].Auth.Env != "ANTHROPIC_API_KEY" {
-			t.Errorf("%s: %s egress %s, proxies %+v", name, wf.Network, wf.Egress, wf.Proxies)
+		if wf.Network.Mode != "gateway" || wf.Network.Egress != gateway.EgressNone || len(wf.Network.Proxies) != n ||
+			wf.Network.Proxies[0].Host != gateway.ProxyDomain || wf.Network.Proxies[0].Auth == nil ||
+			wf.Network.Proxies[0].Auth.Type != gateway.AuthAnthropic || wf.Network.Proxies[0].Auth.Env != "ANTHROPIC_API_KEY" {
+			t.Errorf("%s: %s egress %s, proxies %+v", name, wf.Network.Mode, wf.Network.Egress, wf.Network.Proxies)
 		}
 	}
 	if wf := p.Workflows["ai-shell"]; len(wf.Steps) != 1 || !wf.Steps[0].Attach.Enabled || len(wf.Steps[0].Attach.Command) == 0 {

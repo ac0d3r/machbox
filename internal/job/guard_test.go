@@ -36,7 +36,7 @@ func TestStepLogCapAndStderr(t *testing.T) {
 	t.Cleanup(func() { maxLogSize = old })
 
 	j, wd := newManifestJob(t, `
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:
@@ -81,7 +81,7 @@ func TestHostEnforcesStepTimeout(t *testing.T) {
 	t.Cleanup(func() { hostGrace = old })
 
 	j, wd := newManifestJob(t, `
-manifest_version: 1
+manifest_version: 2
 name: p
 requires: {os: macos}
 workflows:
