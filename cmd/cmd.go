@@ -17,7 +17,7 @@ func NewRootCommand(version string) *cobra.Command {
 	var log logger.Config
 	cmd := &cobra.Command{
 		Use:           "machbox",
-		Short:         "Run plugin workflows in macOS sandboxes for automated analysis and research",
+		Short:         "Run plugin workflows in macOS and Linux sandboxes for automated analysis and research",
 		Version:       version,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{
