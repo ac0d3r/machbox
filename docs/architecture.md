@@ -21,6 +21,7 @@ flowchart LR
         Stack["<b>gvisor-tap-vsock</b><br>every frame checked"]
         Egress["<b>Egress policy</b><br>none, public, all"]
         Proxy["<b>Proxies</b><br>add the API key"]
+        HTTP["<b>HTTP services</b><br>the plugin's scripts"]
     end
     Net(("Internet"))
     API(["api.example.com"])
@@ -33,11 +34,12 @@ flowchart LR
     NIC -->|"all traffic"| Stack
     Stack -->|"other addresses"| Egress --> Net
     Stack -->|"machbox.internal"| Proxy -->|upstream| API
+    Stack -->|"evil.test"| HTTP
 
     classDef host fill:#dbeafe,stroke:#2563eb,color:#0f172a
     classDef guest fill:#fecaca,stroke:#dc2626,color:#0f172a
     classDef ext fill:#e5e7eb,stroke:#6b7280,color:#0f172a
-    class Base,Inputs,Plugin,Out,Stack,Egress,Proxy host
+    class Base,Inputs,Plugin,Out,Stack,Egress,Proxy,HTTP host
     class Agent,Step,NIC guest
     class Net,API ext
     style GW fill:#eff6ff,stroke:#2563eb,color:#0f172a
@@ -208,13 +210,14 @@ With `gateway`, the egress policy decides what the guest reaches:
 | | `none` (default) | `public` | `all` |
 |---|---|---|---|
 | the workflow's [proxies](#proxies), e.g. `machbox.internal` | ✓ | ✓ | ✓ |
+| the workflow's [HTTP services](#http-services), e.g. `evil.test` | ✓ | ✓ | ✓ |
 | public addresses, e.g. `example.com` | ✗ | ✓ | ✓ |
 | private addresses, e.g. `192.168.1.1` | ✗ | ✗ | ✓ |
 | **the Mac itself**, loopback included | ✗ | ✗ | ✗ |
 
 - **Every frame** is checked before the network stack (gvisor-tap-vsock), which would connect to anything. Refused ones are dropped, so connections time out.
-- **DNS**: with `none`, only the workflow's own names (proxies, rebinds) resolve, as queries could carry data out.
-- **[Rebinds](./plugins.md#dns-rebinding)** change what a name resolves to, not what the guest reaches: every frame's address is checked, whatever name it came from.
+- **DNS**: with `none`, only the workflow's own names (proxies, HTTP services, `dns`) resolve, as queries could carry data out.
+- **[`dns`](./plugins.md#dns)** changes what a name resolves to, not what the guest reaches: every frame's address is checked, whatever name it came from.
 - **Private** includes link-local, cloud metadata and `100.64.0.0/10` (Tailscale). For the LAN, macOS must also allow Local Network access to the app machbox runs in.
 - **`--pcap`** captures all frames on the host, refused ones too, up to 1 GiB.
 
@@ -241,3 +244,12 @@ flowchart LR
 
 - **The key** stays out of the log and of what the guest gets, unless the API repeats it in a response body. The guest can still make any request the key allows.
 - **Upstreams** must have public addresses, unless `--allow-local-proxy` is given. Behind an `HTTPS_PROXY`, DNS rebinding can get around this.
+
+### HTTP services
+
+An HTTP service answers the guest with a script of the plugin ([configuration](./plugins.md#http-services)), the only code of a plugin that runs on the host:
+
+- **Where**: on `192.168.127.1`, the gateway's address in the VM's network, not on a port of the Mac.
+- **The interpreter** ([moejs](https://github.com/MoeForge/moejs), JavaScript in Go) has no network, processes or environment. It reads only the plugin's own text files, and only before it sees the request.
+- **Limits**: of at most 64 requests at a time, 4 run and the others wait; more get a 503. Each has a new interpreter, with [limits](./plugins.md#http-services) on time, memory and size.
+- **The risk**: the interpreter runs inside machbox, which holds the proxies' keys. A bug in it could let the guest crash the run or, at worst, take over machbox.

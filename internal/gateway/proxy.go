@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/http/httputil"
@@ -16,7 +15,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ac0d3r/machbox/internal/sanitize"
 
@@ -243,45 +241,10 @@ const maxLogged = 256
 
 func clean(s string) string { return sanitize.Line(s, maxLogged) }
 
-// proxies routes each request to the proxy for its Host.
-type proxies map[string]http.Handler
-
-func (ps proxies) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	h, ok := ps[strings.TrimSuffix(strings.ToLower(host), ".")]
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	h.ServeHTTP(w, r)
-}
-
-func serveProxies(l net.Listener, pxs []*Proxy) *http.Server {
-	ps := proxies{}
-	for _, px := range pxs {
-		ps[px.Host] = px.handler()
-	}
-	srv := &http.Server{
-		Handler:           ps,
-		ReadHeaderTimeout: 30 * time.Second,
-		// Not stderr: a session may own the terminal.
-		ErrorLog: log.New(debugLog{}, "", 0),
-	}
-	go func() {
-		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logrus.Warnf("proxy: %v", err)
-		}
-	}()
-	return srv
-}
-
 type debugLog struct{}
 
 func (debugLog) Write(p []byte) (int, error) {
 	// The server's messages may quote the guest's request.
-	logrus.Debugf("proxy: %s", clean(string(bytes.TrimSpace(p))))
+	logrus.Debugf("http: %s", clean(string(bytes.TrimSpace(p))))
 	return len(p), nil
 }

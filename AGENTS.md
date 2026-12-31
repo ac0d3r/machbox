@@ -52,7 +52,10 @@ before changing the plugin contract.
 - **Plugins are code the user chose to run in a guest, not on the host.** A
   manifest can choose what the guest reaches and which host variables the
   proxies use; it must never get to run anything on the host or write outside
-  the job and plugin directories.
+  the job and plugin directories. The one exception is an `http` service's
+  script, in `internal/script` only: an interpreter without I/O, new for each
+  request, with limits on time, memory and output. Give scripts no network,
+  processes, writes, environment, or files chosen by a request.
 
 ## Compatibility
 

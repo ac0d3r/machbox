@@ -1,6 +1,6 @@
 // Package gateway runs a user-mode network (gvisor-tap-vsock) on the host for
 // a VM attached through a file-handle network device. The guest gets DHCP,
-// DNS, optional HTTP proxies, and what its egress policy allows.
+// DNS, optional HTTP proxies and services, and what its egress policy allows.
 package gateway
 
 import (
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
 	"sync"
 	"syscall"
 
@@ -46,8 +47,9 @@ type Gateway struct {
 	relay net.Conn
 	stack net.Conn
 	pcap  *pcapWriter
-	proxy *http.Server
-	wg    sync.WaitGroup
+	// servers are the proxies and HTTP services, one for each port.
+	servers []*http.Server
+	wg      sync.WaitGroup
 
 	stopSwitch context.CancelFunc
 	switchDone chan struct{}
@@ -62,8 +64,11 @@ type Options struct {
 	Egress Egress
 	// Proxies are served on the gateway's port 80, each at http://Host.
 	Proxies []*Proxy
-	// Rebinds are names the gateway answers itself, changing their address.
-	Rebinds []*Rebind
+	// Records are names the gateway's DNS answers itself, under any policy.
+	Records []*Record
+	// HTTP are served on their own ports of the gateway, which their names
+	// resolve to unless Records has them.
+	HTTP []*HTTPService
 }
 
 // Start creates the gateway.
@@ -115,18 +120,16 @@ func Start(opts Options) (_ *Gateway, err error) {
 		return nil, err
 	}
 
-	p := &policy{gateway: netip.MustParseAddr(gatewayIP), egress: opts.Egress, proxy: len(opts.Proxies) > 0}
-	if len(opts.Proxies) > 0 {
-		l, err := g.vn.Listen("tcp", net.JoinHostPort(gatewayIP, "80"))
+	p := &policy{gateway: netip.MustParseAddr(gatewayIP), egress: opts.Egress, ports: map[uint16]bool{}}
+	for port, h := range routers(opts) {
+		l, err := g.vn.Listen("tcp", net.JoinHostPort(gatewayIP, strconv.Itoa(int(port))))
 		if err != nil {
-			return nil, fmt.Errorf("listen for the proxies: %w", err)
+			return nil, fmt.Errorf("listen on the gateway's port %d: %w", port, err)
 		}
-		g.proxy = serveProxies(l, opts.Proxies)
+		p.ports[port] = true
+		g.servers = append(g.servers, serveHTTP(l, h))
 	}
-	var rebinds *rebinder
-	if len(opts.Rebinds) > 0 {
-		rebinds = newRebinder(opts.Rebinds)
-	}
+	names := newResolver(opts.Records, opts.HTTP)
 	ctx, cancel := context.WithCancel(context.Background())
 	g.stopSwitch, g.switchDone = cancel, make(chan struct{})
 	go func() {
@@ -136,13 +139,13 @@ func Start(opts Options) (_ *Gateway, err error) {
 			logrus.Warnf("network gateway: %v", err)
 		}
 	}()
-	g.wg.Go(func() { g.forward(g.guest, g.relay, p, rebinds) })
+	g.wg.Go(func() { g.forward(g.guest, g.relay, p, names) })
 	g.wg.Go(func() { g.forward(g.relay, g.guest, nil, nil) })
 	return g, nil
 }
 
-// dnsZones are the names the gateway answers itself; the host's resolver
-// answers the rest.
+// dnsZones are the names the network's DNS server answers itself, besides the
+// resolver's; the host's resolver answers the rest.
 func dnsZones(opts Options) []types.Zone {
 	var zones []types.Zone
 	if len(opts.Proxies) > 0 {
@@ -152,11 +155,6 @@ func dnsZones(opts Options) []types.Zone {
 			records = append(records, types.Record{Name: px.dnsName(), IP: net.ParseIP(gatewayIP)})
 		}
 		zones = append(zones, types.Zone{Name: zone + ".", Records: records, Protected: true})
-	}
-	if len(opts.Rebinds) > 0 {
-		// The rebinder answers its names before they get here; others in
-		// the zone fail, not reach the host's resolver.
-		zones = append(zones, types.Zone{Name: RebindDomain + ".", Protected: true})
 	}
 	if opts.Egress == EgressNone {
 		// Matches every other name, without records: no query reaches the
@@ -168,8 +166,8 @@ func dnsZones(opts Options) []types.Zone {
 
 // forward copies frames from src to dst until src is closed. Frames from
 // the guest go through p; refused ones are only captured. Queries that
-// rebinds, if not nil, answers go no further.
-func (g *Gateway) forward(src, dst net.Conn, p *policy, rebinds *rebinder) {
+// names answers go no further.
+func (g *Gateway) forward(src, dst net.Conn, p *policy, names *resolver) {
 	out, err := dst.(syscall.Conn).SyscallConn()
 	if err != nil {
 		logrus.Warnf("network gateway: %v", err)
@@ -206,12 +204,10 @@ func (g *Gateway) forward(src, dst net.Conn, p *policy, rebinds *rebinder) {
 				}
 				continue
 			}
-			if rebinds != nil {
-				if reply := rebinds.answer(frame); reply != nil {
-					g.pcap.write(reply)
-					send(back, reply)
-					continue
-				}
+			if reply := names.answer(frame); reply != nil {
+				g.pcap.write(reply)
+				send(back, reply)
+				continue
 			}
 		}
 		send(out, frame)
@@ -248,8 +244,8 @@ func (g *Gateway) Close() error {
 			<-g.switchDone
 		}
 	}
-	if g.proxy != nil {
-		_ = g.proxy.Close()
+	for _, srv := range g.servers {
+		_ = srv.Close()
 	}
 	for _, c := range []net.Conn{g.guest, g.relay, g.stack} {
 		if c != nil {

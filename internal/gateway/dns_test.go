@@ -57,7 +57,6 @@ func TestDNSZones(t *testing.T) {
 		{"public: a", Options{Egress: EgressPublic}, mdns.TypeA, "example.com.", "", true},
 		{"all: proxy name", Options{Egress: EgressAll, Proxies: proxy}, mdns.TypeA, "machbox.internal.", gatewayIP, false},
 		{"all: other internal", Options{Egress: EgressAll, Proxies: proxy}, mdns.TypeA, "db.internal.", "", false},
-		{"public: other test name", Options{Egress: EgressPublic, Rebinds: []*Rebind{{Host: "a.test"}}}, mdns.TypeA, "b.test.", "", false},
 		{"all: other name", Options{Egress: EgressAll, Proxies: proxy}, mdns.TypeA, "example.com.", "", true},
 	}
 	for _, tt := range tests {
