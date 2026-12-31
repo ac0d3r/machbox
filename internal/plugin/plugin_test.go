@@ -462,25 +462,26 @@ func TestWorkflowProxies(t *testing.T) {
 	}
 }
 
-func TestWorkflowRebind(t *testing.T) {
-	manifest := func(network, rebind string) string {
+func TestWorkflowDNS(t *testing.T) {
+	manifest := func(network, dns string) string {
 		return "manifest_version: 2\nname: p\nrequires: {os: linux}\nworkflows:\n  w:\n    network:\n      mode: " + network +
-			"\n      rebind: [" + rebind + "]\n    steps: [{id: a, run: [x]}]\n"
+			"\n      dns: [" + dns + "]\n    steps: [{id: a, run: [x]}]\n"
 	}
 	const answers = ", answers: [203.0.113.10, 127.0.0.1]"
 	p, err := Parse([]byte(manifest("gateway",
-		"{host: a.rebind.test"+answers+"}, {host: '*.rebind.test'"+answers+", mode: round-robin, ttl: 5}, {host: '*.test', answers: [127.0.0.1, 127.0.0.1], mode: all}")))
+		"{host: a.rebind.test"+answers+"}, {host: '*.rebind.test'"+answers+", rebind: round-robin, ttl: 5}, {host: '*.test', answers: [127.0.0.1, 127.0.0.1], rebind: all}, {host: www.evil.com, answers: [gateway]}")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a, b := netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("127.0.0.1")
-	for i, want := range []gateway.Rebind{
-		{Host: "a.rebind.test", Answers: []netip.Addr{a, b}, Mode: gateway.RebindSequence},
-		{Host: "*.rebind.test", Answers: []netip.Addr{a, b}, Mode: gateway.RebindRoundRobin, TTL: 5},
-		{Host: "*.test", Answers: []netip.Addr{b, b}, Mode: gateway.RebindAll},
+	for i, want := range []gateway.Record{
+		{Host: "a.rebind.test", Answers: []netip.Addr{a, b}, Rebind: gateway.RebindSequence},
+		{Host: "*.rebind.test", Answers: []netip.Addr{a, b}, Rebind: gateway.RebindRoundRobin, TTL: 5},
+		{Host: "*.test", Answers: []netip.Addr{b, b}, Rebind: gateway.RebindAll},
+		{Host: "www.evil.com", Answers: []netip.Addr{netip.MustParseAddr(gateway.Addr)}, Rebind: gateway.RebindSequence},
 	} {
-		if got := p.Workflows["w"].Network.Rebind[i].Gateway(); !reflect.DeepEqual(*got, want) {
-			t.Errorf("rebind %d = %+v, want %+v", i, *got, want)
+		if got := p.Workflows["w"].Network.DNS[i].Gateway(); !reflect.DeepEqual(*got, want) {
+			t.Errorf("dns %d = %+v, want %+v", i, *got, want)
 		}
 	}
 
@@ -489,8 +490,12 @@ func TestWorkflowRebind(t *testing.T) {
 		"nat":            manifest("nat", "{host: a.test"+answers+"}"),
 		"empty":          manifest("gateway", "null"),
 		"no host":        manifest("gateway", "{answers: [127.0.0.1]}"),
-		"zone itself":    manifest("gateway", "{host: test"+answers+"}"),
-		"real domain":    manifest("gateway", "{host: a.example.com"+answers+"}"),
+		"one label":      manifest("gateway", "{host: localhost"+answers+"}"),
+		"ip address":     manifest("gateway", "{host: 192.0.2.1"+answers+"}"),
+		"every name":     manifest("gateway", "{host: '*'"+answers+"}"),
+		"proxies' name":  manifest("gateway", "{host: machbox.internal"+answers+"}"),
+		"proxies' zone":  manifest("gateway", "{host: '*.internal'"+answers+"}"),
+		"mode":           manifest("gateway", "{host: a.test"+answers+", mode: all}"),
 		"upper case":     manifest("gateway", "{host: A.test"+answers+"}"),
 		"long name":      manifest("gateway", "{host: "+strings.Repeat("a.", 125)+"test"+answers+"}"),
 		"inner wildcard": manifest("gateway", "{host: 'a.*.test'"+answers+"}"),
@@ -502,10 +507,51 @@ func TestWorkflowRebind(t *testing.T) {
 		"many answers":   manifest("gateway", "{host: a.test, answers: ["+strings.Repeat("127.0.0.1, ", 16)+"]}"),
 		"ipv6":           manifest("gateway", "{host: a.test, answers: ['::1']}"),
 		"name":           manifest("gateway", "{host: a.test, answers: [localhost]}"),
-		"unknown mode":   manifest("gateway", "{host: a.test"+answers+", mode: fast}"),
+		"unknown rebind": manifest("gateway", "{host: a.test"+answers+", rebind: fast}"),
 		"negative ttl":   manifest("gateway", "{host: a.test"+answers+", ttl: -1}"),
 		"large ttl":      manifest("gateway", "{host: a.test"+answers+", ttl: 2147483648}"),
 		"unknown field":  manifest("gateway", "{host: a.test"+answers+", hold: 1}"),
+	} {
+		if _, err := Parse([]byte(m)); err == nil {
+			t.Errorf("%s: parsed without error", name)
+		}
+	}
+}
+
+func TestWorkflowHTTP(t *testing.T) {
+	manifest := func(network, http string) string {
+		return "manifest_version: 2\nname: p\nrequires: {os: linux}\nworkflows:\n  w:\n    network:\n      mode: " + network +
+			"\n      dns: [{host: a.x.test, answers: [gateway, 127.0.0.1]}]" +
+			"\n      http: [" + http + "]\n    steps: [{id: a, run: [x]}]\n"
+	}
+	p, err := Parse([]byte(manifest("gateway",
+		"{host: a.x.test, script: s/a.js}, {host: a.x.test, port: 8080, script: s/a.js}, {host: '*.x.test', script: b.js}")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := p.Workflows["w"].Network
+	want := []*HTTP{{"a.x.test", 80, "s/a.js"}, {"a.x.test", 8080, "s/a.js"}, {"*.x.test", 80, "b.js"}}
+	if !reflect.DeepEqual(n.HTTP, want) {
+		t.Errorf("http = %+v", n.HTTP)
+	}
+	if got := n.DNS[0].Gateway().Answers[0].String(); got != gateway.Addr {
+		t.Errorf("answer gateway = %s, want %s", got, gateway.Addr)
+	}
+
+	for name, m := range map[string]string{
+		"empty":         manifest("gateway", "null"),
+		"no host":       manifest("gateway", "{script: a.js}"),
+		"proxies' name": manifest("gateway", "{host: machbox.internal, script: a.js}"),
+		"no script":     manifest("gateway", "{host: a.test}"),
+		"outside":       manifest("gateway", "{host: a.test, script: ../a.js}"),
+		"absolute":      manifest("gateway", "{host: a.test, script: /a.js}"),
+		"the directory": manifest("gateway", "{host: a.test, script: .}"),
+		"dns port":      manifest("gateway", "{host: a.test, port: 53, script: a.js}"),
+		"large port":    manifest("gateway", "{host: a.test, port: 65536, script: a.js}"),
+		"twice":         manifest("gateway", "{host: a.test, script: a.js}, {host: a.test, port: 80, script: b.js}"),
+		"unknown field": manifest("gateway", "{host: a.test, script: a.js, protocol: tcp}"),
+		"nat": strings.Replace(manifest("nat", "{host: a.test, script: a.js}"),
+			"      dns: [{host: a.x.test, answers: [gateway, 127.0.0.1]}]\n", "", 1),
 	} {
 		if _, err := Parse([]byte(m)); err == nil {
 			t.Errorf("%s: parsed without error", name)

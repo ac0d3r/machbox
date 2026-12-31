@@ -12,7 +12,7 @@ curl -fL https://github.com/user/machbox-plugin/releases/latest/download/machbox
 
 To update a plugin, replace its directory with a newer release; to remove it, delete the directory.
 
-**Only run plugins you trust**: machbox does not check where one came from. Read its `plugin.yml` first, above all each workflow's [`network`](#network), which decides what the guest reaches and which host variables go where.
+**Only run plugins you trust**: machbox does not check where one came from. Read its `plugin.yml` first, above all each workflow's [`network`](#network), which decides what the guest reaches, which host variables go where and which [scripts](#http-services) run on the host.
 
 ## Run
 
@@ -128,7 +128,8 @@ workflows:
       mode: gateway
       egress: public        # none (default) | public | all
       # proxies: [...]      # APIs whose key stays on the host
-      # rebind: [...]       # names whose address changes
+      # dns: [...]          # what names resolve to
+      # http: [...]         # servers written in JavaScript
 ```
 
 In `manifest_version: 1`, which machbox no longer accepts, `egress` and `proxies` were next to `network`, not under it.
@@ -170,39 +171,86 @@ workflows:
 - Only API keys work, not subscription logins such as Claude Pro or ChatGPT.
 - **Check the `proxies` of a plugin you did not write**: they decide which host variables go where.
 
-### DNS rebinding
+### DNS
 
-`rebind` gives the guest names whose address changes from one DNS query to the next, to test what a DNS rebinding attack reaches:
+`dns` sets what names resolve to in the guest, real domains included:
 
 ```yaml
 workflows:
-  rebind:
+  attack:
     network:
       mode: gateway
-      rebind:
-        - host: a.rebind.test                  # a name in .test, or "*.rebind.test"
-          answers: [203.0.113.10, 127.0.0.1]   # the attacker's server, then the target: here, the guest itself
-          mode: sequence                       # the default
+      dns:
+        - host: c2.evil.com                    # or "*.evil.com"
+          answers: [gateway]                   # IPv4 addresses; gateway is where the HTTP services are
+        - host: a.rebind.test
+          answers: [gateway, 127.0.0.1]        # the attacker's server, then the target: here, the guest itself
+          rebind: sequence                     # the default
           ttl: 0                               # seconds; the default
-    steps:
-      - id: attack
-        run: [tools/attack, "http://a.rebind.test:8080/"]
+      http:                                    # the attacker's server
+        - { host: a.rebind.test, port: 8080, script: services/attack.js }
 ```
 
-| `mode` | with `answers: [A, B]`, queries get |
+With several `answers`, the address changes from one query to the next, to test what a DNS rebinding attack reaches. `rebind` says how:
+
+| `rebind` | with `answers: [A, B]`, queries get |
 |---|---|
 | `sequence` | A, B, B, B... |
 | `round-robin` | A, B, A, B... |
 | `random` | A or B |
 | `all` | A and B, each time |
 
-- It needs `mode: gateway`, with any `egress`, which must let the guest reach the `answers`; its own addresses, such as `127.0.0.1`, always work.
-- **Queries**: only those for IPv4 addresses count, and one a resolver sends again counts once. A client may still make more than expected: repeat an address, `[A, A, B]`, to give it more than one.
-- **Wildcards**: with `"*.rebind.test"` (in quotes), each name below `rebind.test` counts its own queries, so a new name starts over.
+- **Addresses**: the `egress` must let the guest reach the `answers`; its own, such as `127.0.0.1`, and `gateway` always work.
+- **Names**: `"*.evil.com"` (in quotes) is every name below `evil.com`, not `evil.com` itself. Names not listed resolve as the `egress` allows. `.internal` is for the [proxies](#proxies).
+- **Only the gateway's DNS over UDP**, which the guest uses by default, gives these answers: not DNS over TCP (`dig +tcp`) or HTTPS, nor another server.
+
+For rebinding:
+
+- **Queries**: only those for IPv4 addresses count, and one a resolver sends again counts once. A client may still make more than expected: repeat an address, `[A, A, B]`, to give it more than one. With a wildcard, each name counts its own queries, so a new name starts over.
 - **Caches** can keep an address for longer than its `ttl`: macOS 15 keeps one for about 15 seconds, even with `ttl: 0`. Keep trying, or clear the cache in a step with `killall -HUP mDNSResponder`; browsers have their own. A client may also keep using an open connection: have the server close it.
-- The names resolve over UDP only, as resolvers ask by default; over TCP (`dig +tcp`) they do not exist.
-- machbox serves only the names, not the page. For a browser both servers must use the same port, or they are not the same origin.
-- A working example, with both servers in the guest: `rebind` in `testdata/plugins/demo-linux`.
+- For a browser both servers must use the same port, or they are not the same origin.
+- A working example, with the attacker's server on the gateway and the victim's in the guest: `rebind` in `testdata/plugins/demo-linux`.
+
+### HTTP services
+
+`http` gives the guest servers written in JavaScript, such as an attacker's page or a fake API. They run on the host ([how it works](./architecture.md#http-services)):
+
+```yaml
+workflows:
+  attack:
+    network:
+      mode: gateway
+      http:
+        - host: evil.test              # or "*.evil.test"
+          port: 8080                   # default 80
+          script: services/evil.js     # in the plugin directory
+```
+
+```js
+const PAGE = file("services/evil.html");
+
+function handle(req) {
+  if (req.path === "/log") {
+    log("from the guest:", req.body);
+    return response("", { status: 204 });
+  }
+  return response(PAGE, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+}
+```
+
+| | |
+|---|---|
+| `handle(req)` | answers a request; not `async` |
+| `req` | `method`, `host`, `url` (as sent, with the query), `path`, `query` (each parameter's first value), `headers` (names in lower case), `body` (text) |
+| `response(body, { status, headers })` | what `handle` returns: `body` is a string, `status` 200 by default; a header can be a list, to send it more than once |
+| `file(path)` | a text file of the plugin, by its path in the plugin directory; only outside `handle` |
+| `log(...)` | prints to machbox's log |
+
+- **Names** are as in [`dns`](#dns), and resolve to the gateway unless `dns` has them too. Services can share a port, told apart by the request's `Host`. Any `egress` works.
+- **Only standard JavaScript**, in one file: no `import`, `require`, `fetch`, timers or `eval`. Each request loads the script again, so it keeps no state.
+- **Limits**: 4 seconds and about 64 MiB of memory for a request, 1 MiB for its body, 4 MiB for the response and for the files a script reads. Text only, in UTF-8.
+- **Errors**: a script that does not load, or has no `handle`, stops the run before the VM starts. One in `handle` gives the guest a 502 and is logged.
+- Only `http`, not `https`; each response closes the connection.
 
 ### Publishing
 

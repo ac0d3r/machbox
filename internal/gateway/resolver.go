@@ -11,19 +11,15 @@ import (
 )
 
 const (
-	// RebindDomain is the zone of the names that rebind. It is reserved
-	// (RFC 6761), so answering all of it hides no real name.
-	RebindDomain = "test"
+	// MaxAnswers is how many addresses always fit in one 512-byte reply,
+	// for RebindAll.
+	MaxAnswers = 15
 
-	// MaxRebindAnswers is how many addresses always fit in one 512-byte
-	// reply, for RebindAll.
-	MaxRebindAnswers = 15
-
-	// maxRebindNames bounds the names whose next answer is kept: with a
-	// wildcard, the guest makes them up.
-	maxRebindNames = 4096
-	// maxRebindLogged bounds the answers logged.
-	maxRebindLogged = 64
+	// maxNames bounds the names whose next answer is kept: with a wildcard,
+	// the guest makes them up.
+	maxNames = 4096
+	// maxAnswersLogged bounds the answers logged.
+	maxAnswersLogged = 64
 )
 
 // RebindMode is how a name goes through its answers.
@@ -40,37 +36,39 @@ const (
 	RebindAll RebindMode = "all"
 )
 
-// Rebind is a name whose address changes from one query to the next, as in
-// a DNS rebinding attack. It only changes what the name resolves to: the
-// policy still checks where the guest's frames go.
-type Rebind struct {
-	// Host is a name in RebindDomain, in lower case, or *.<name> for every
-	// name below that one, each going through the answers on its own. An
-	// exact name goes before a wildcard, a longer wildcard before a shorter.
+// Record is what a name resolves to. With several answers its address changes
+// from one query to the next, as in a DNS rebinding attack. The policy still
+// checks where the guest's frames go.
+type Record struct {
+	// Host is a name in lower case, or *.<name> for every name below that
+	// one, each going through the answers on its own. An exact name goes
+	// before a wildcard, a longer wildcard before a shorter.
 	Host string
-	// Answers are IPv4: 1 to MaxRebindAnswers.
+	// Answers are IPv4: 1 to MaxAnswers.
 	Answers []netip.Addr
-	Mode    RebindMode
+	Rebind  RebindMode
 	// TTL is how long the guest may cache an answer, in seconds.
 	TTL uint32
 }
 
-// rebinder answers the guest's queries for the names that rebind, in place
+// resolver answers the guest's queries for the workflow's own names, in place
 // of the network's DNS server, whose records are fixed. It is not safe for
-// concurrent use. It sees only UDP; over TCP, which resolvers keep for
-// answers too long for UDP, these names do not exist.
-type rebinder struct {
+// concurrent use. It sees only UDP: over TCP, which clients keep for answers
+// too long for UDP, these names are like any other.
+type resolver struct {
 	gateway netip.Addr
-	// rebinds are by Host, fully qualified.
-	rebinds map[string]*Rebind
+	// records and services are by Host, fully qualified. A name in both is
+	// answered from records.
+	records  map[string]*Record
+	services map[string]*Record
 	// names is where each name is, for the modes that go in order; a name
 	// not in it starts at the first answer.
-	names  map[string]rebindState
+	names  map[string]nameState
 	logged int
 }
 
-// rebindState is a name's last query and the index of the answer it got.
-type rebindState struct {
+// nameState is a name's last query and the index of the answer it got.
+type nameState struct {
 	query queryID
 	last  int
 }
@@ -79,34 +77,33 @@ type rebindState struct {
 // time sends the same again.
 type queryID struct{ port, id uint16 }
 
-func newRebinder(rebinds []*Rebind) *rebinder {
-	r := &rebinder{gateway: netip.MustParseAddr(gatewayIP), rebinds: map[string]*Rebind{}, names: map[string]rebindState{}}
-	for _, rb := range rebinds {
-		r.rebinds[dns.Fqdn(rb.Host)] = rb
+func newResolver(records []*Record, services []*HTTPService) *resolver {
+	r := &resolver{
+		gateway:  netip.MustParseAddr(gatewayIP),
+		records:  map[string]*Record{},
+		services: map[string]*Record{},
+		names:    map[string]nameState{},
+	}
+	for _, rec := range records {
+		r.records[dns.Fqdn(rec.Host)] = rec
+	}
+	for _, s := range services {
+		r.services[dns.Fqdn(s.Host)] = &Record{Host: s.Host, Answers: []netip.Addr{r.gateway}}
 	}
 	return r
 }
 
-// lookup returns the rebind for name, fully qualified and in lower case.
-func (r *rebinder) lookup(name string) *Rebind {
-	if rb := r.rebinds[name]; rb != nil {
-		return rb
+// lookup returns the record for name, fully qualified and in lower case.
+func (r *resolver) lookup(name string) (*Record, bool) {
+	if rec, ok := matchHost(r.records, name); ok {
+		return rec, true
 	}
-	for {
-		_, parent, ok := strings.Cut(name, ".")
-		if !ok || parent == "" {
-			return nil
-		}
-		if rb := r.rebinds["*."+parent]; rb != nil {
-			return rb
-		}
-		name = parent
-	}
+	return matchHost(r.services, name)
 }
 
 // answer returns the frame that answers the guest's frame, or nil if it is
-// not a query for a name that rebinds.
-func (r *rebinder) answer(frame []byte) []byte {
+// not a query for one of its names.
+func (r *resolver) answer(frame []byte) []byte {
 	port, payload := dnsQuery(frame, r.gateway)
 	if payload == nil {
 		return nil
@@ -117,8 +114,8 @@ func (r *rebinder) answer(frame []byte) []byte {
 	}
 	question := q.Question[0]
 	name := strings.ToLower(question.Name)
-	rb := r.lookup(name)
-	if rb == nil || question.Qclass != dns.ClassINET {
+	rec, ok := r.lookup(name)
+	if !ok || question.Qclass != dns.ClassINET {
 		return nil
 	}
 
@@ -128,10 +125,10 @@ func (r *rebinder) answer(frame []byte) []byte {
 	m.Compress = true
 	// The name exists, but has no records of another type (AAAA, HTTPS).
 	if question.Qtype == dns.TypeA {
-		ips := r.pick(rb, name, queryID{port: port, id: q.Id})
+		ips := r.pick(rec, name, queryID{port: port, id: q.Id})
 		for _, ip := range ips {
 			m.Answer = append(m.Answer, &dns.A{
-				Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: rb.TTL},
+				Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: rec.TTL},
 				A:   ip.AsSlice(),
 			})
 		}
@@ -144,44 +141,44 @@ func (r *rebinder) answer(frame []byte) []byte {
 	return udpReply(frame, reply)
 }
 
-// pick returns the answers to a query for name, which rb matches, and moves
+// pick returns the answers to a query for name, which rec matches, and moves
 // name on to its next one; a query sent again gets the same answer. Past
-// maxRebindNames, new names stay at the first.
-func (r *rebinder) pick(rb *Rebind, name string, query queryID) []netip.Addr {
-	switch rb.Mode {
-	case RebindAll:
-		return rb.Answers
-	case RebindRandom:
-		i := rand.IntN(len(rb.Answers)) // #nosec G404 -- nothing depends on its secrecy
-		return rb.Answers[i : i+1]
+// maxNames, new names stay at the first.
+func (r *resolver) pick(rec *Record, name string, query queryID) []netip.Addr {
+	if len(rec.Answers) == 1 || rec.Rebind == RebindAll {
+		return rec.Answers
+	}
+	if rec.Rebind == RebindRandom {
+		i := rand.IntN(len(rec.Answers)) // #nosec G404 -- nothing depends on its secrecy
+		return rec.Answers[i : i+1]
 	}
 	st, known := r.names[name]
 	i := st.last
 	if known && st.query != query {
 		i++
-		if i == len(rb.Answers) {
+		if i == len(rec.Answers) {
 			i = st.last // RebindSequence keeps to the last
-			if rb.Mode == RebindRoundRobin {
+			if rec.Rebind == RebindRoundRobin {
 				i = 0
 			}
 		}
 	}
-	if known || len(r.names) < maxRebindNames {
-		r.names[name] = rebindState{query: query, last: i}
+	if known || len(r.names) < maxNames {
+		r.names[name] = nameState{query: query, last: i}
 	}
-	return rb.Answers[i : i+1]
+	return rec.Answers[i : i+1]
 }
 
-func (r *rebinder) log(name string, ips []netip.Addr) {
-	if r.logged >= maxRebindLogged {
+func (r *resolver) log(name string, ips []netip.Addr) {
+	if r.logged >= maxAnswersLogged {
 		return
 	}
 	r.logged++
 	more := ""
-	if r.logged == maxRebindLogged {
+	if r.logged == maxAnswersLogged {
 		more = "; not logging further answers"
 	}
-	logrus.Infof("rebind: %s resolves to %v%s", clean(strings.TrimSuffix(name, ".")), ips, more)
+	logrus.Infof("dns: %s resolves to %v%s", clean(strings.TrimSuffix(name, ".")), ips, more)
 }
 
 // dnsQuery returns the source port and payload of a UDP packet for server's

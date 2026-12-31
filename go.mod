@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/Code-Hex/vz/v4 v4.0.0
+	github.com/MoeForge/moejs v0.2.0-alpha.7
 	github.com/antonfisher/nested-logrus-formatter v1.3.1
 	github.com/containers/gvisor-tap-vsock v0.9.0
 	github.com/creack/pty v1.1.24
@@ -20,6 +21,7 @@ require (
 
 require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect
+	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/google/gopacket v1.1.19 // indirect

@@ -12,6 +12,7 @@ import (
 	"github.com/ac0d3r/machbox/internal/platform"
 	"github.com/ac0d3r/machbox/internal/plugin"
 	"github.com/ac0d3r/machbox/internal/run"
+	"github.com/ac0d3r/machbox/internal/script"
 
 	"github.com/sirupsen/logrus"
 )
@@ -49,13 +50,20 @@ func Run(ctx context.Context, p *plugin.Plugin, wf *plugin.Workflow, inputs map[
 		}
 		opts.Boot.Proxies = pxs
 	}
-	if len(wf.Network.Rebind) > 0 {
+	if len(wf.Network.DNS) > 0 {
 		if !opts.Boot.Network.Gateway() {
-			return nil, fmt.Errorf("workflow %s has rebinds, which need --network %s", wf.Name, platform.NetworkGateway)
+			return nil, fmt.Errorf("workflow %s has dns records, which need --network %s", wf.Name, platform.NetworkGateway)
 		}
-		for _, rb := range wf.Network.Rebind {
-			opts.Boot.Rebinds = append(opts.Boot.Rebinds, rb.Gateway())
+		for _, d := range wf.Network.DNS {
+			opts.Boot.Records = append(opts.Boot.Records, d.Gateway())
 		}
+	}
+	if len(wf.Network.HTTP) > 0 {
+		services, err := httpServices(ctx, p.Dir, wf, opts.Boot.Network)
+		if err != nil {
+			return nil, err
+		}
+		opts.Boot.HTTP = services
 	}
 	base, err := pickBaseline(opts.Baseline, wf.Requires)
 	if err != nil {
@@ -145,6 +153,24 @@ func proxies(wf *plugin.Workflow, network platform.Network, allowLocal bool) ([]
 		}
 		logrus.Infof("proxy: http://%s forwards to %s%s", px.Host, px.Upstream, with)
 		out = append(out, px)
+	}
+	return out, nil
+}
+
+// httpServices builds the workflow's HTTP services, once each script loads:
+// a mistake in one shows before the VM starts.
+func httpServices(ctx context.Context, dir string, wf *plugin.Workflow, network platform.Network) ([]*gateway.HTTPService, error) {
+	if !network.Gateway() {
+		return nil, fmt.Errorf("workflow %s has http services, which need --network %s", wf.Name, platform.NetworkGateway)
+	}
+	var out []*gateway.HTTPService
+	for _, h := range wf.Network.HTTP {
+		s := script.Script{Dir: dir, Path: h.Script}
+		if err := s.Check(ctx); err != nil {
+			return nil, fmt.Errorf("workflow %s's http service %s: %w", wf.Name, h.Host, err)
+		}
+		logrus.Infof("http: %s answers http://%s:%d", h.Script, h.Host, h.Port)
+		out = append(out, &gateway.HTTPService{Host: h.Host, Port: h.Port, Handler: s.Handler()})
 	}
 	return out, nil
 }

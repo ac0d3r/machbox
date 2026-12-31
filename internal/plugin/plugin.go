@@ -73,8 +73,10 @@ type Network struct {
 	Egress gateway.Egress `yaml:"egress"`
 	// Proxies are served to the guest, each at http://Host.
 	Proxies []*Proxy `yaml:"proxies"`
-	// Rebind are names whose address changes from one query to the next.
-	Rebind []*Rebind `yaml:"rebind"`
+	// DNS are names the gateway answers itself.
+	DNS []*DNS `yaml:"dns"`
+	// HTTP are services the plugin's scripts answer.
+	HTTP []*HTTP `yaml:"http"`
 }
 
 // UnmarshalYAML decodes a mode alone, or a mapping. Unlike a yaml.Node's
@@ -329,18 +331,41 @@ func (a *Auth) validate() error {
 	return nil
 }
 
-// Rebind is a name whose address changes from one query to the next. Its
-// fields are gateway.Rebind's.
-type Rebind struct {
-	// Host is a name in gateway.RebindDomain, or *.<name> for every name
-	// below that one.
+// DNS is what a name resolves to. Its fields are gateway.Record's.
+type DNS struct {
+	// Host is a name, or *.<name> for every name below that one.
 	Host string `yaml:"host"`
 	// Answers are IPv4 addresses; one may come more than once.
-	Answers []netip.Addr `yaml:"answers"`
-	// Mode is gateway.RebindSequence if omitted.
-	Mode gateway.RebindMode `yaml:"mode"`
+	Answers Answers `yaml:"answers"`
+	// Rebind is how the name goes through several answers,
+	// gateway.RebindSequence if omitted.
+	Rebind gateway.RebindMode `yaml:"rebind"`
 	// TTL is in seconds, as in DNS.
 	TTL uint32 `yaml:"ttl"`
+}
+
+// Answers are addresses, in YAML also "gateway" for the gateway's own.
+type Answers []netip.Addr
+
+// UnmarshalYAML decodes a list of addresses.
+func (a *Answers) UnmarshalYAML(decode func(any) error) error {
+	var list []string
+	if err := decode(&list); err != nil {
+		return err
+	}
+	ips := make(Answers, len(list))
+	for i, s := range list {
+		if s == "gateway" {
+			s = gateway.Addr
+		}
+		ip, err := netip.ParseAddr(s)
+		if err != nil {
+			return fmt.Errorf("answer %d: %q is not an address or gateway", i+1, s)
+		}
+		ips[i] = ip
+	}
+	*a = ips
+	return nil
 }
 
 const (
@@ -348,36 +373,74 @@ const (
 	maxTTL     = 1<<31 - 1 // RFC 2181
 )
 
-var rebindHostRe = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*` + regexp.QuoteMeta(gateway.RebindDomain) + `$`)
+// hostRe matches no IP address: the last label starts with a letter.
+var hostRe = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// Gateway returns the rebind the gateway serves.
-func (rb *Rebind) Gateway() *gateway.Rebind {
-	out := gateway.Rebind(*rb)
-	return &out
+// checkHost checks the host of a DNS record or an HTTP service.
+func checkHost(host string) error {
+	if !hostRe.MatchString(host) || !strings.Contains(host, ".") || len(host) > maxDNSName {
+		return fmt.Errorf("host %q must be a domain name or *.<name>, in lower case", host)
+	}
+	if strings.HasSuffix(host, ".internal") {
+		return fmt.Errorf("host %q is in .internal, which is for the proxies", host)
+	}
+	return nil
 }
 
-func (rb *Rebind) validate() error {
-	if !rebindHostRe.MatchString(rb.Host) || rb.Host == gateway.RebindDomain || len(rb.Host) > maxDNSName {
-		return fmt.Errorf("host %q must be a name in .%s or *.<name>, in lower case", rb.Host, gateway.RebindDomain)
+// Gateway returns the record the gateway serves.
+func (d *DNS) Gateway() *gateway.Record {
+	return &gateway.Record{Host: d.Host, Answers: d.Answers, Rebind: d.Rebind, TTL: d.TTL}
+}
+
+func (d *DNS) validate() error {
+	if err := checkHost(d.Host); err != nil {
+		return err
 	}
-	if n := len(rb.Answers); n == 0 || n > gateway.MaxRebindAnswers {
-		return fmt.Errorf("needs 1 to %d answers, not %d", gateway.MaxRebindAnswers, n)
+	if n := len(d.Answers); n == 0 || n > gateway.MaxAnswers {
+		return fmt.Errorf("needs 1 to %d answers, not %d", gateway.MaxAnswers, n)
 	}
-	for i, ip := range rb.Answers {
+	for i, ip := range d.Answers {
 		if !ip.Is4() {
 			return fmt.Errorf("answer %d must be an IPv4 address", i+1)
 		}
 	}
-	switch rb.Mode {
+	switch d.Rebind {
 	case "":
-		rb.Mode = gateway.RebindSequence
+		d.Rebind = gateway.RebindSequence
 	case gateway.RebindSequence, gateway.RebindRoundRobin, gateway.RebindRandom, gateway.RebindAll:
 	default:
-		return fmt.Errorf("unknown mode %q (%s, %s, %s, %s)", rb.Mode,
+		return fmt.Errorf("unknown rebind %q (%s, %s, %s, %s)", d.Rebind,
 			gateway.RebindSequence, gateway.RebindRoundRobin, gateway.RebindRandom, gateway.RebindAll)
 	}
-	if rb.TTL > maxTTL {
+	if d.TTL > maxTTL {
 		return fmt.Errorf("ttl must be at most %d", maxTTL)
+	}
+	return nil
+}
+
+// HTTP is a service on the gateway, at http://Host:Port, answered by a
+// script of the plugin, which runs on the host (package script).
+type HTTP struct {
+	// Host is as in DNS.
+	Host string `yaml:"host"`
+	// Port is 80 if omitted.
+	Port uint16 `yaml:"port"`
+	// Script is the JavaScript file, relative to the plugin directory.
+	Script string `yaml:"script"`
+}
+
+func (h *HTTP) validate() error {
+	if err := checkHost(h.Host); err != nil {
+		return err
+	}
+	switch h.Port {
+	case 0:
+		h.Port = 80
+	case 53:
+		return errors.New("port 53 is the gateway's DNS")
+	}
+	if !filepath.IsLocal(h.Script) || filepath.Clean(h.Script) == "." {
+		return fmt.Errorf("script %q must be a file in the plugin directory", h.Script)
 	}
 	return nil
 }
@@ -569,20 +632,37 @@ func (n *Network) validate() error {
 		}
 		hosts[px.Host] = true
 	}
-	if len(n.Rebind) > 0 && !net.Gateway() {
-		return fmt.Errorf("rebind needs network %s", platform.NetworkGateway)
+	if len(n.DNS) > 0 && !net.Gateway() {
+		return fmt.Errorf("dns needs network %s", platform.NetworkGateway)
 	}
-	for i, rb := range n.Rebind {
-		if rb == nil {
-			return fmt.Errorf("rebind %d is empty", i+1)
+	for i, d := range n.DNS {
+		if d == nil {
+			return fmt.Errorf("dns %d is empty", i+1)
 		}
-		if err := rb.validate(); err != nil {
-			return fmt.Errorf("rebind %d: %w", i+1, err)
+		if err := d.validate(); err != nil {
+			return fmt.Errorf("dns %d: %w", i+1, err)
 		}
-		if hosts[rb.Host] {
-			return fmt.Errorf("two rebinds for %s", rb.Host)
+		if hosts[d.Host] {
+			return fmt.Errorf("two dns records for %s", d.Host)
 		}
-		hosts[rb.Host] = true
+		hosts[d.Host] = true
+	}
+	if len(n.HTTP) > 0 && !net.Gateway() {
+		return fmt.Errorf("http needs network %s", platform.NetworkGateway)
+	}
+	services := map[string]bool{}
+	for i, h := range n.HTTP {
+		if h == nil {
+			return fmt.Errorf("http %d is empty", i+1)
+		}
+		if err := h.validate(); err != nil {
+			return fmt.Errorf("http %d: %w", i+1, err)
+		}
+		at := fmt.Sprintf("%s:%d", h.Host, h.Port)
+		if services[at] {
+			return fmt.Errorf("two http services at %s", at)
+		}
+		services[at] = true
 	}
 	return nil
 }
