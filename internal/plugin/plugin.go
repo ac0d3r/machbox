@@ -75,8 +75,6 @@ type Network struct {
 	Proxies []*Proxy `yaml:"proxies"`
 	// DNS are names the gateway answers itself.
 	DNS []*DNS `yaml:"dns"`
-	// HTTP are services the plugin's scripts answer.
-	HTTP []*HTTP `yaml:"http"`
 }
 
 // UnmarshalYAML decodes a mode alone, or a mapping. Unlike a yaml.Node's
@@ -336,36 +334,12 @@ type DNS struct {
 	// Host is a name, or *.<name> for every name below that one.
 	Host string `yaml:"host"`
 	// Answers are IPv4 addresses; one may come more than once.
-	Answers Answers `yaml:"answers"`
+	Answers []netip.Addr `yaml:"answers"`
 	// Rebind is how the name goes through several answers,
 	// gateway.RebindSequence if omitted.
 	Rebind gateway.RebindMode `yaml:"rebind"`
 	// TTL is in seconds, as in DNS.
 	TTL uint32 `yaml:"ttl"`
-}
-
-// Answers are addresses, in YAML also "gateway" for the gateway's own.
-type Answers []netip.Addr
-
-// UnmarshalYAML decodes a list of addresses.
-func (a *Answers) UnmarshalYAML(decode func(any) error) error {
-	var list []string
-	if err := decode(&list); err != nil {
-		return err
-	}
-	ips := make(Answers, len(list))
-	for i, s := range list {
-		if s == "gateway" {
-			s = gateway.Addr
-		}
-		ip, err := netip.ParseAddr(s)
-		if err != nil {
-			return fmt.Errorf("answer %d: %q is not an address or gateway", i+1, s)
-		}
-		ips[i] = ip
-	}
-	*a = ips
-	return nil
 }
 
 const (
@@ -376,7 +350,7 @@ const (
 // hostRe matches no IP address: the last label starts with a letter.
 var hostRe = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// checkHost checks the host of a DNS record or an HTTP service.
+// checkHost checks the host of a DNS record.
 func checkHost(host string) error {
 	if !hostRe.MatchString(host) || !strings.Contains(host, ".") || len(host) > maxDNSName {
 		return fmt.Errorf("host %q must be a domain name or *.<name>, in lower case", host)
@@ -414,33 +388,6 @@ func (d *DNS) validate() error {
 	}
 	if d.TTL > maxTTL {
 		return fmt.Errorf("ttl must be at most %d", maxTTL)
-	}
-	return nil
-}
-
-// HTTP is a service on the gateway, at http://Host:Port, answered by a
-// script of the plugin, which runs on the host (package script).
-type HTTP struct {
-	// Host is as in DNS.
-	Host string `yaml:"host"`
-	// Port is 80 if omitted.
-	Port uint16 `yaml:"port"`
-	// Script is the JavaScript file, relative to the plugin directory.
-	Script string `yaml:"script"`
-}
-
-func (h *HTTP) validate() error {
-	if err := checkHost(h.Host); err != nil {
-		return err
-	}
-	switch h.Port {
-	case 0:
-		h.Port = 80
-	case 53:
-		return errors.New("port 53 is the gateway's DNS")
-	}
-	if !filepath.IsLocal(h.Script) || filepath.Clean(h.Script) == "." {
-		return fmt.Errorf("script %q must be a file in the plugin directory", h.Script)
 	}
 	return nil
 }
@@ -646,23 +593,6 @@ func (n *Network) validate() error {
 			return fmt.Errorf("two dns records for %s", d.Host)
 		}
 		hosts[d.Host] = true
-	}
-	if len(n.HTTP) > 0 && !net.Gateway() {
-		return fmt.Errorf("http needs network %s", platform.NetworkGateway)
-	}
-	services := map[string]bool{}
-	for i, h := range n.HTTP {
-		if h == nil {
-			return fmt.Errorf("http %d is empty", i+1)
-		}
-		if err := h.validate(); err != nil {
-			return fmt.Errorf("http %d: %w", i+1, err)
-		}
-		at := fmt.Sprintf("%s:%d", h.Host, h.Port)
-		if services[at] {
-			return fmt.Errorf("two http services at %s", at)
-		}
-		services[at] = true
 	}
 	return nil
 }

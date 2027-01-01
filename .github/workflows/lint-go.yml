@@ -93,7 +93,7 @@ jobs:
           go test -race
           ./guest-agent/linux ./guest-agent/server ./guest-agent/vsock
           ./internal/agent ./internal/assets ./internal/gateway
-          ./internal/guest/macos/flow ./internal/plugin ./internal/sanitize ./internal/script ./internal/terminal
+          ./internal/guest/macos/flow ./internal/plugin ./internal/sanitize ./internal/terminal
 
   # machbox itself, cross-compiled for macOS. build-linux.yml builds the guest
   # images it embeds, when they change.

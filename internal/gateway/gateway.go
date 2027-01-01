@@ -1,6 +1,6 @@
 // Package gateway runs a user-mode network (gvisor-tap-vsock) on the host for
 // a VM attached through a file-handle network device. The guest gets DHCP,
-// DNS, optional HTTP proxies and services, and what its egress policy allows.
+// DNS, optional HTTP proxies, and what its egress policy allows.
 package gateway
 
 import (
@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"strconv"
 	"sync"
 	"syscall"
 
@@ -47,9 +46,8 @@ type Gateway struct {
 	relay net.Conn
 	stack net.Conn
 	pcap  *pcapWriter
-	// servers are the proxies and HTTP services, one for each port.
-	servers []*http.Server
-	wg      sync.WaitGroup
+	proxy *http.Server
+	wg    sync.WaitGroup
 
 	stopSwitch context.CancelFunc
 	switchDone chan struct{}
@@ -66,9 +64,6 @@ type Options struct {
 	Proxies []*Proxy
 	// Records are names the gateway's DNS answers itself, under any policy.
 	Records []*Record
-	// HTTP are served on their own ports of the gateway, which their names
-	// resolve to unless Records has them.
-	HTTP []*HTTPService
 }
 
 // Start creates the gateway.
@@ -120,16 +115,15 @@ func Start(opts Options) (_ *Gateway, err error) {
 		return nil, err
 	}
 
-	p := &policy{gateway: netip.MustParseAddr(gatewayIP), egress: opts.Egress, ports: map[uint16]bool{}}
-	for port, h := range routers(opts) {
-		l, err := g.vn.Listen("tcp", net.JoinHostPort(gatewayIP, strconv.Itoa(int(port))))
+	p := &policy{gateway: netip.MustParseAddr(gatewayIP), egress: opts.Egress, proxy: len(opts.Proxies) > 0}
+	if len(opts.Proxies) > 0 {
+		l, err := g.vn.Listen("tcp", net.JoinHostPort(gatewayIP, "80"))
 		if err != nil {
-			return nil, fmt.Errorf("listen on the gateway's port %d: %w", port, err)
+			return nil, fmt.Errorf("listen for the proxies: %w", err)
 		}
-		p.ports[port] = true
-		g.servers = append(g.servers, serveHTTP(l, h))
+		g.proxy = serveProxies(l, opts.Proxies)
 	}
-	names := newResolver(opts.Records, opts.HTTP)
+	names := newResolver(opts.Records)
 	ctx, cancel := context.WithCancel(context.Background())
 	g.stopSwitch, g.switchDone = cancel, make(chan struct{})
 	go func() {
@@ -244,8 +238,8 @@ func (g *Gateway) Close() error {
 			<-g.switchDone
 		}
 	}
-	for _, srv := range g.servers {
-		_ = srv.Close()
+	if g.proxy != nil {
+		_ = g.proxy.Close()
 	}
 	for _, c := range []net.Conn{g.guest, g.relay, g.stack} {
 		if c != nil {

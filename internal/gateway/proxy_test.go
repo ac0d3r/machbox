@@ -103,10 +103,10 @@ func TestProxyRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := serveHTTP(l, routers(Options{Proxies: []*Proxy{
+	srv := serveProxies(l, []*Proxy{
 		{Host: "vt." + ProxyDomain, Upstream: upstream("vt"), Auth: Auth{Key: "vt-key", Header: "X-Key"}, AllowLocal: true},
 		{Host: ProxyDomain, Upstream: upstream("ai"), Auth: Auth{Key: "ai-key", Header: "X-Key"}, AllowLocal: true},
-	}})[proxyPort])
+	})
 	defer srv.Close()
 
 	for host, want := range map[string]string{
@@ -230,7 +230,7 @@ func TestGatewayWithProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.servers) != 1 {
+	if g.proxy == nil {
 		t.Error("no proxy server")
 	}
 	if err := g.Close(); err != nil {

@@ -28,8 +28,6 @@ type BootOptions struct {
 	Proxies []*gateway.Proxy
 	// Records are names a gateway network's DNS answers.
 	Records []*gateway.Record
-	// HTTP are services on a gateway network.
-	HTTP []*gateway.HTTPService
 	// GUI shows the VM window. Boot must then be called on the main thread.
 	GUI bool
 }
@@ -129,7 +127,6 @@ func startNetwork(opts BootOptions) (_ platform.Network, stop func(), err error)
 		Egress:  opts.Egress,
 		Proxies: opts.Proxies,
 		Records: opts.Records,
-		HTTP:    opts.HTTP,
 	})
 	if err != nil {
 		return n, nil, fmt.Errorf("start network gateway: %w", err)
