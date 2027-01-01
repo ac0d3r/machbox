@@ -75,7 +75,7 @@ func TestPolicyAllow(t *testing.T) {
 	}
 
 	proxy := newPolicy(EgressNone)
-	proxy.ports = map[uint16]bool{80: true}
+	proxy.proxy = true
 	for _, tt := range []struct {
 		frame []byte
 		want  bool

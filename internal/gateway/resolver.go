@@ -57,10 +57,8 @@ type Record struct {
 // too long for UDP, these names are like any other.
 type resolver struct {
 	gateway netip.Addr
-	// records and services are by Host, fully qualified. A name in both is
-	// answered from records.
-	records  map[string]*Record
-	services map[string]*Record
+	// records are by Host, fully qualified.
+	records map[string]*Record
 	// names is where each name is, for the modes that go in order; a name
 	// not in it starts at the first answer.
 	names  map[string]nameState
@@ -77,28 +75,34 @@ type nameState struct {
 // time sends the same again.
 type queryID struct{ port, id uint16 }
 
-func newResolver(records []*Record, services []*HTTPService) *resolver {
+func newResolver(records []*Record) *resolver {
 	r := &resolver{
-		gateway:  netip.MustParseAddr(gatewayIP),
-		records:  map[string]*Record{},
-		services: map[string]*Record{},
-		names:    map[string]nameState{},
+		gateway: netip.MustParseAddr(gatewayIP),
+		records: map[string]*Record{},
+		names:   map[string]nameState{},
 	}
 	for _, rec := range records {
 		r.records[dns.Fqdn(rec.Host)] = rec
 	}
-	for _, s := range services {
-		r.services[dns.Fqdn(s.Host)] = &Record{Host: s.Host, Answers: []netip.Addr{r.gateway}}
-	}
 	return r
 }
 
-// lookup returns the record for name, fully qualified and in lower case.
+// lookup returns the record for name, fully qualified and in lower case: its
+// own, or that of the longest wildcard above it.
 func (r *resolver) lookup(name string) (*Record, bool) {
-	if rec, ok := matchHost(r.records, name); ok {
+	if rec, ok := r.records[name]; ok {
 		return rec, true
 	}
-	return matchHost(r.services, name)
+	for {
+		_, parent, more := strings.Cut(name, ".")
+		if !more || parent == "" {
+			return nil, false
+		}
+		if rec, ok := r.records["*."+parent]; ok {
+			return rec, true
+		}
+		name = parent
+	}
 }
 
 // answer returns the frame that answers the guest's frame, or nil if it is

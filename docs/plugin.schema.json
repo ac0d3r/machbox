@@ -44,7 +44,7 @@
           "properties": {
             "mode": { "$ref": "#/definitions/networkMode" },
             "egress": {
-              "description": "With mode gateway only: what the guest reaches. none: only the gateway's DHCP, DNS (answering only its own names), proxies and HTTP services; public: public addresses; all: whatever the host can, but the host itself.",
+              "description": "With mode gateway only: what the guest reaches. none: only the gateway's DHCP, DNS (answering only its own names) and proxies; public: public addresses; all: whatever the host can, but the host itself.",
               "enum": ["none", "public", "all"],
               "default": "none"
             },
@@ -57,42 +57,10 @@
               "description": "What names resolve to in the guest, whatever the egress (needs mode gateway). With several answers the address changes from one query to the next, for DNS rebinding.",
               "type": "array",
               "items": { "$ref": "#/definitions/dns" }
-            },
-            "http": {
-              "description": "HTTP services on the gateway, each answered by a JavaScript file of the plugin (needs mode gateway, with any egress). The scripts run on the host, in an interpreter without I/O.",
-              "type": "array",
-              "items": { "$ref": "#/definitions/http" }
             }
           }
         }
       ]
-    },
-    "http": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["host", "script"],
-      "properties": {
-        "host": {
-          "description": "A domain name in lower case, not in .internal, or *.<name> for every name below that one (quote it: * is special in YAML). It resolves to the gateway, unless dns has it. An exact name goes before a wildcard, a longer wildcard before a shorter one; one service per host and port.",
-          "type": "string",
-          "maxLength": 253,
-          "pattern": "^(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
-          "allOf": [{ "pattern": "\\." }, { "not": { "pattern": "\\.internal$" } }]
-        },
-        "port": {
-          "description": "The TCP port; services can share one, told apart by the request's Host. 53 is the gateway's DNS.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 65535,
-          "not": { "const": 53 },
-          "default": 80
-        },
-        "script": {
-          "description": "JavaScript file, relative to the plugin directory, with a function handle(req) that returns response(body, { status, headers }).",
-          "type": "string",
-          "minLength": 1
-        }
-      }
     },
     "dns": {
       "type": "object",
@@ -107,11 +75,11 @@
           "allOf": [{ "pattern": "\\." }, { "not": { "pattern": "\\.internal$" } }]
         },
         "answers": {
-          "description": "The IPv4 addresses host resolves to, or gateway for the gateway's, where the http services are; one may come more than once. The egress policy still decides whether the guest reaches them.",
+          "description": "The IPv4 addresses host resolves to; one may come more than once. The egress policy still decides whether the guest reaches them.",
           "type": "array",
           "minItems": 1,
           "maxItems": 15,
-          "items": { "anyOf": [{ "const": "gateway" }, { "type": "string", "format": "ipv4" }] }
+          "items": { "type": "string", "format": "ipv4" }
         },
         "rebind": {
           "description": "Which answer a query for an IPv4 address gets. sequence: the next one, then the last for good; round-robin: the next one, over and over; random: any one; all: all of them at once.",

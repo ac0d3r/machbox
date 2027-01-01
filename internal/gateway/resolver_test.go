@@ -50,7 +50,7 @@ func addrs(ips ...string) []netip.Addr {
 }
 
 func TestResolverAnswer(t *testing.T) {
-	r := newResolver([]*Record{{Host: "a.test", Answers: addrs("192.0.2.1")}}, nil)
+	r := newResolver([]*Record{{Host: "a.test", Answers: addrs("192.0.2.1")}})
 	for name, f := range map[string][]byte{
 		"other name":   dnsFrame(t, gatewayIP, "b.test.", mdns.TypeA),
 		"other server": dnsFrame(t, "1.1.1.1", "a.test.", mdns.TypeA),
@@ -77,7 +77,7 @@ func TestResolverAnswer(t *testing.T) {
 // A resolver without a reply in time sends its query again: that uses up no
 // answer. The same ID from another port is another query.
 func TestResolverRetransmit(t *testing.T) {
-	r := newResolver([]*Record{{Host: "a.test", Answers: addrs("192.0.2.1", "192.0.2.2", "192.0.2.3"), Rebind: RebindRoundRobin}}, nil)
+	r := newResolver([]*Record{{Host: "a.test", Answers: addrs("192.0.2.1", "192.0.2.2", "192.0.2.3"), Rebind: RebindRoundRobin}})
 	first, second := dnsFrame(t, gatewayIP, "a.test.", mdns.TypeA), dnsFrame(t, gatewayIP, "a.test.", mdns.TypeA)
 	otherPort := slices.Clone(second)
 	otherPort[14+20]++
@@ -98,7 +98,7 @@ func TestResolverRetransmit(t *testing.T) {
 
 func TestResolverBounds(t *testing.T) {
 	rec := &Record{Host: "*.test", Answers: addrs("192.0.2.1", "192.0.2.2")}
-	r := newResolver([]*Record{rec}, nil)
+	r := newResolver([]*Record{rec})
 	for i := range maxNames + 10 {
 		r.pick(rec, fmt.Sprintf("n%d.test.", i), queryID{})
 	}
@@ -114,7 +114,7 @@ func TestResolverBounds(t *testing.T) {
 
 	// The longest name with the most answers still fits in a UDP reply.
 	name := strings.Repeat("a.", 124) + "test."
-	r = newResolver([]*Record{{Host: "*.test", Answers: slices.Repeat(addrs("192.0.2.1"), MaxAnswers), Rebind: RebindAll}}, nil)
+	r = newResolver([]*Record{{Host: "*.test", Answers: slices.Repeat(addrs("192.0.2.1"), MaxAnswers), Rebind: RebindAll}})
 	if n := len(r.answer(dnsFrame(t, gatewayIP, name, mdns.TypeA))) - 42; n <= 0 || n > mdns.MinMsgSize {
 		t.Errorf("longest reply has %d bytes", n)
 	}
@@ -208,7 +208,7 @@ func TestRebindModes(t *testing.T) {
 		{Host: "exact.w.test", Answers: addrs("192.0.2.1"), Rebind: RebindSequence},
 		{Host: "*.deep.w.test", Answers: addrs("192.0.2.2"), Rebind: RebindSequence},
 		{Host: "a.evil.com", Answers: addrs(b)},
-	}, []*HTTPService{{Host: "www.evil.com"}, {Host: "*.x.evil.com"}, {Host: "a.evil.com"}, {Host: "one.w.test"}})
+	})
 	// query returns nil for a name left to the network's DNS server.
 	query := func(name string, qtype uint16) *mdns.Msg {
 		t.Helper()
@@ -239,13 +239,8 @@ func TestRebindModes(t *testing.T) {
 		{"x.deep.w.test.", []string{"192.0.2.2"}},
 		{"w.test.", []string{""}},
 		{"other.test.", []string{""}},
-		// The HTTP services' names, unless a record has them.
-		{"WWW.evil.com.", []string{gatewayIP, gatewayIP}},
-		{"b.a.x.evil.com.", []string{gatewayIP}},
-		{"a.evil.com.", []string{b, b}},
-		{"one.w.test.", []string{a, b}},
+		{"A.evil.com.", []string{b, b}},
 		{"evil.com.", []string{""}},
-		{"x.evil.com.", []string{""}},
 	} {
 		for i, want := range tt.want {
 			got := ""
